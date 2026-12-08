@@ -1,0 +1,40 @@
+# AdjAmp inputs: data and SMS signal from skims_vAdjAmp; background MC remains on the source v54 path.
+# Corrected MET (selCMet) in data, in the inverted-Ms CR (Ms < 2 TeV), no object selection.
+# Uncompressed baseline: selCMet > 150, evtFillWgt < 10, rjrPTS < 150 (so the plot starts at 150).
+#   -> 1d_met_datacr_uncompressed_v54/CustomRegion1/1D_plots/datas_met_CustomRegion1.pdf
+#
+# Run on cmslpc:  python main.py --input-config config/1d_met_datacr_uncompressed_vAdjAmp.yaml --workers 8
+
+base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+signal_base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+background_base_dir: /eos/uscms/store/group/lpcsusylep/malazaro/KUCMSSkims/skims_v54/
+data_base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+
+years: all            # header lumi = sum of all years in src/lumi.py
+energy: 13+13.6
+analysis_type: uncompressed
+plots: [1d]
+vars: [selCMet]
+binning_1d:
+  selCMet: [34, 150, 1000]   # 25 GeV bins above the 150 GeV baseline
+format: [pdf, root]
+output: 1d_met_datacr_uncompressed_vAdjAmp
+
+flags:
+  # Inverted Ms CR only (Ms < 2 TeV, below every uncompressed SR); no object selection
+  - cut: "(lead(rjr_Ms) < 2000)"
+    label: "Region: M_{S} < 2 TeV"
+
+signal: []
+
+data:
+  - name: Run 2+3
+    combine: true
+    files:
+      - MET_Run201[678]*__fullskim_adjamp*.root
+      - JetMET_Run2022*__fullskim_adjamp*.root
+      - PixSeedFix_JetMET[01]_Run2023*__fullskim_adjamp*.root
+      - JetMET[01]_Run2024*__fullskim_adjamp*.root
+      - JetMET[01]_Run2025*__rjrskim.root
+      - kucmsntuple_JetMET_R25_*__rjrskim.root
+      - JetMET[01]_Run2026*__fullskim_adjamp*.root

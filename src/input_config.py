@@ -290,24 +290,34 @@ def load_input_config(yaml_path, base_dir=None, xrootd=True):
       data_groups   -- list of {name, files, combine, scale, eras} dicts
       overrides     -- dict of optional CLI-level overrides (lumi, years, energy, …)
 
-    base_dir overrides the config's base_dir. With xrootd=True (default), files
-    under a known /eos/ mount are read via XRootD; False keeps the local paths.
+    The optional signal_base_dir, background_base_dir, and data_base_dir each
+    override the shared base_dir for that input category. The base_dir argument
+    overrides all category directories. With xrootd=True (default), files under
+    a known /eos/ mount are read via XRootD; False keeps the local paths.
     """
     with open(yaml_path) as f:
         cfg = yaml.safe_load(f)
 
-    if base_dir is None:  # CLI override wins over the config's base_dir
-        base_dir = cfg.get('base_dir', None)
+    # A CLI --base-dir intentionally overrides every input category. Otherwise,
+    # category-specific directories fall back to the shared base_dir so legacy
+    # configs keep their existing behavior.
+    if base_dir is not None:
+        signal_base_dir = background_base_dir = data_base_dir = base_dir
+    else:
+        shared_base_dir = cfg.get('base_dir', None)
+        signal_base_dir = cfg.get('signal_base_dir', shared_base_dir)
+        background_base_dir = cfg.get('background_base_dir', shared_base_dir)
+        data_base_dir = cfg.get('data_base_dir', shared_base_dir)
 
     # Signal: supports the same group syntax as background (name, files, scale, combine)
     raw_signal = cfg.get('signal', [])
     if isinstance(raw_signal, str):
         raw_signal = [raw_signal]
-    signal_groups = _parse_groups(raw_signal, base_dir, xrootd)
+    signal_groups = _parse_groups(raw_signal, signal_base_dir, xrootd)
     signal_files = [f for g in signal_groups for f in g['files']]
 
-    bg_groups = _parse_groups(cfg.get('background', []), base_dir, xrootd)
-    data_groups = _parse_groups(cfg.get('data', []), base_dir, xrootd)
+    bg_groups = _parse_groups(cfg.get('background', []), background_base_dir, xrootd)
+    data_groups = _parse_groups(cfg.get('data', []), data_base_dir, xrootd)
     global_cuts = _normalize_cut_list(cfg.get('global_cuts', None))
 
     override_keys = (

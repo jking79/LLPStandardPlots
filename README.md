@@ -131,7 +131,11 @@ The same rule applies to custom cut strings. Custom cuts on raw variables only a
 Instead of passing files on the command line, you can use `--input-config` with a YAML file. This also supports per-group options like `combine` (merge files into one sample) and `scale` (per-group event weight multiplier).
 
 ```yaml
-base_dir: /path/to/skims   # optional prefix for all file paths
+base_dir: /path/to/skims   # optional fallback prefix for all file paths
+# Optional category-specific prefixes; each falls back to base_dir.
+signal_base_dir: /path/to/signal-skims
+background_base_dir: /path/to/background-skims
+data_base_dir: /path/to/data-skims
 
 lumi: 59.7
 energy: 13.6
@@ -191,6 +195,8 @@ background:
 ```
 
 The era is read from the file name (`_R18`/`_R23`, `RunIISummer20UL18`, `Run3Summer23`, `Rn3Sm23`, `Run2024C`); a background file that names no run is an error until it is given an `era:` (per file, or once for the whole group). Signal files that name no run get the total. The file → era → luminosity table is printed before loading. Setting `lumi` keeps one global luminosity for every file. See `config/datamc_v34_run2run3_splitlumi.yaml`.
+
+`signal_base_dir`, `background_base_dir`, and `data_base_dir` let one config mix skim productions. Each applies to relative paths and globs in that category, falling back to `base_dir` when omitted. A CLI `--base-dir` overrides all four directories.
 
 ### Example commands
 
@@ -390,6 +396,22 @@ and the script warns if they differ.
 python tf_closure.py --config config/tf_closure_v55.yaml --workers 8
 # restyle only
 python tf_closure.py --config config/tf_closure_v55.yaml --counts tf_closure_v55/tf_closure_counts.json
+```
+
+For the AdjAmp data skims, use the separate config; it reads `skims_vAdjAmp` data and the
+validation definitions in `LLPCombine/config_master/adjamp/`:
+
+```bash
+python tf_closure.py --config config/tf_closure_vAdjAmp.yaml --workers 8
+python tf_closure.py --config config/tf_closure_vAdjAmp.yaml --counts tf_closure_vAdjAmp/tf_closure_counts.json
+```
+
+The `*_vAdjAmp.yaml` configs for `main.py` similarly read data and SMS signal from `skims_vAdjAmp`
+while reading background MC from the same v54 path used by the existing configs. For example:
+
+```bash
+python main.py --input-config config/datamc_sv_promptpho_uncompressed_vAdjAmp.yaml --workers 8 --local-eos
+python main.py --input-config config/1d_ms_rs_crdata_vs_sig_uncompressed_vAdjAmp.yaml --workers 8
 ```
 
 | Argument | Description |
