@@ -6,6 +6,8 @@ That is valid if the kinematic shape does not depend on the object-level variabl
 separates CR from SR (SV d_xy significance, photon isolation). The LLPCombine validation
 configs define, for every shape-transfer channel pair, an unblinded CR and pseudo-SR built the
 same way as the real ones; this module counts the data in their bins and compares the shapes.
+When configured with masked FitDiagnostics outputs, it also plots held-out post-fit yields,
+delayed-photon ABCD composition, and anchor-normalized transfer closure.
 
 Inputs, per analysis leg:
   * the validation FitConfig: `shape_transfer_fit.channel_association` gives the CR -> SR
@@ -30,6 +32,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
+from collections import OrderedDict
 
 import ROOT
 import yaml
@@ -108,6 +111,17 @@ class Pair:
 
 
 @dataclass
+class ABCDClosure:
+    target: str
+    target_bins: list
+    control_channels: list
+    control_bins: dict
+    target_processes: list
+    beam_halo_channel: str = ''
+    beam_halo_bins: list = field(default_factory=list)
+
+
+@dataclass
 class Leg:
     name: str
     analysis_type: str
@@ -115,6 +129,10 @@ class Leg:
     cross_edges: dict          # var -> lower edges (last bin open), branch units; may be empty
     analysis_config: Path
     fit_config: Path
+    abcd: list = field(default_factory=list)
+    masked_fit_result: Path = None
+    simultaneous_fit_result: Path = None
+    mask_name: str = 'all_validation'
 
     @property
     def vars(self):
@@ -184,13 +202,71 @@ def load_leg(spec, base_dirs):
     order = list(chan_opts)
     pairs.sort(key=lambda p: order.index(p.cr) if p.cr in order else len(order))
 
+    abcd_cfg = fcfg.get('ABCD_fit') or {}
+    abcd_bin_ass = abcd_cfg.get('bin_association') or {}
+    abcd_ch_ass = abcd_cfg.get('channel_association') or {}
+
+    def bins_from_association(channel, associations, kind):
+        if channel not in associations:
+            raise KeyError(f"{fcfg_path.name}: {kind} channel '{channel}' has no bin_association")
+        out = []
+        for b in associations[channel]:
+            if b not in abins:
+                raise KeyError(f"{acfg_path.name}: bin '{b}' (channel {channel}) not in bins")
+            out.append(Bin(b, list(_flatten(abins[b].get('cuts', [])))))
+        return out
+
+    abcd = []
+    for target, process_map in abcd_ch_ass.items():
+        if not isinstance(process_map, dict) or not process_map:
+            continue
+        target_bins = bins_from_association(target, abcd_bin_ass, 'ABCD target')
+        controls = []
+        for control_list in process_map.values():
+            if isinstance(control_list, (list, tuple)):
+                for control in control_list:
+                    if control not in controls:
+                        controls.append(control)
+        control_bins = {
+            control: bins_from_association(control, abcd_bin_ass, 'ABCD control')
+            for control in controls
+        }
+        beam_halo_channel = ''
+        for source, targets in ch_ass.items():
+            if isinstance(targets, dict) and target in targets:
+                beam_halo_channel = source
+                break
+        beam_halo_bins = (
+            bins_from_association(beam_halo_channel, bin_ass, 'fixed-transfer control')
+            if beam_halo_channel else []
+        )
+        abcd.append(ABCDClosure(
+            target=target,
+            target_bins=target_bins,
+            control_channels=controls,
+            control_bins=control_bins,
+            target_processes=list(process_map),
+            beam_halo_channel=beam_halo_channel,
+            beam_halo_bins=beam_halo_bins,
+        ))
+
+    def optional_path(key):
+        value = spec.get(key)
+        return resolve_master_config(value, base_dirs) if value else None
+
     edges = {k: [float(x) for x in v] for k, v in
              ((spec.get('cross_category') or {}).get('edges') or {}).items()}
     lv = LEG_VARS[analysis_type]
     need = [v for v in (lv['group'], lv['inner']) if v]
     if edges and sorted(edges) != sorted(need):
         raise ValueError(f"leg {spec['name']}: cross_category.edges needs exactly {need}")
-    return Leg(spec['name'], analysis_type, pairs, edges, acfg_path, fcfg_path)
+    return Leg(
+        spec['name'], analysis_type, pairs, edges, acfg_path, fcfg_path,
+        abcd=abcd,
+        masked_fit_result=optional_path('masked_fit_result'),
+        simultaneous_fit_result=optional_path('simultaneous_fit_result'),
+        mask_name=spec.get('mask_name', 'all_validation'),
+    )
 
 
 # --------------------------------------------------------------------------- #
@@ -259,20 +335,50 @@ def cross_cells(leg):
 def selections(legs):
     """{leg: {key: cut}} of everything to count.
 
-    Keys: '<bin>' and 'xcat/<channel>/<cell>' (cross-category grid, CR and SR channels)."""
+    Keys: '<bin>' and 'xcat/<channel>/<cell>' (cross-category grid, CR and SR channels).
+    If masked-fit paths are configured, include every ABCD control and target bin too.
+    """
     out = {}
     for leg in legs:
         sel = {}
+
+        def add_bin(b):
+            previous = sel.get(b.name)
+            if previous is not None and previous != b.cut:
+                raise ValueError(f"selection bin {b.name} has conflicting cut definitions")
+            sel[b.name] = b.cut
+
         for p in leg.pairs:
             for b in p.cr_bins + p.sr_bins:
-                sel[b.name] = b.cut
+                add_bin(b)
             if leg.cross_edges:
                 for ch, bins in ((p.cr, p.cr_bins), (p.sr, p.sr_bins)):
                     base = and_cuts(Pair.common_cuts(bins))
                     for cname, ccut, _ in cross_cells(leg):
                         sel[f"xcat/{ch}/{cname}"] = f"{base} && ({ccut})"
+        if leg.masked_fit_result:
+            for fit in leg.abcd:
+                for b in fit.target_bins:
+                    add_bin(b)
+                for bins in fit.control_bins.values():
+                    for b in bins:
+                        add_bin(b)
+                for b in fit.beam_halo_bins:
+                    add_bin(b)
         out[leg.name] = sel
     return out
+
+
+def optional_abcd_count_keys(leg):
+    """ABCD data selections absent from older tf_closure_counts.json files."""
+    if not leg.masked_fit_result:
+        return set()
+    return {
+        b.name
+        for fit in leg.abcd
+        for bins in [fit.target_bins, *fit.control_bins.values(), fit.beam_halo_bins]
+        for b in bins
+    }
 
 
 def check_blinding(sel):
@@ -320,23 +426,31 @@ def count(files, tree_name, sel, workers=1):
 
 def save_counts(path, counts, sel, files):
     with open(path, 'w') as f:
-        json.dump({'counts': counts, 'cuts': sel, 'n_files': len(files)}, f, indent=1)
+        json.dump({'schema_version': 2, 'counts': counts, 'cuts': sel,
+                   'n_files': len(files)}, f, indent=1)
 
 
-def load_counts(path, sel):
+def load_counts(path, sel, optional=None):
+    optional = optional or {}
     with open(path) as f:
         stored = json.load(f)
     for leg, cuts in sel.items():
         old = stored['cuts'].get(leg, {})
         have = stored['counts'].get(leg, {})
         missing = [k for k in cuts if k not in have]
-        hard = [k for k in missing if not k.startswith('xcat/')]
+        optional_missing = [k for k in missing if k in optional.get(leg, set())]
+        hard = [k for k in missing if not k.startswith('xcat/') and k not in optional.get(leg, set())]
         if hard:
             raise KeyError(f"{path}: no counts for {leg}: {hard[:5]}{' ...' if len(hard) > 5 else ''}"
                            f" (rerun without --counts)")
+        if optional_missing:
+            print(f"Warning: {path} lacks {len(optional_missing)} ABCD control/target counts for {leg}; "
+                  "the ABCD closure plot will be skipped. Rerun without --counts to add them.")
         if missing:
-            print(f"Warning: {path} lacks {len(missing)} cross-category cell(s) of {leg} "
-                  f"(e.g. {missing[0]}); the plots that need them are drawn without them")
+            xmissing = [k for k in missing if k.startswith('xcat/')]
+            if xmissing:
+                print(f"Warning: {path} lacks {len(xmissing)} cross-category cell(s) of {leg} "
+                      f"(e.g. {xmissing[0]}); the plots that need them are drawn without them")
         changed = [k for k, c in cuts.items() if k in old and old[k] != c]
         if changed:
             print(f"Warning: {len(changed)} cut(s) of {leg} changed since {path} was written "
@@ -847,10 +961,481 @@ def write_table(leg, results, xcounts, path):
     path.write_text("\n".join(lines) + "\n")
 
 
+def _bin_display_label(bin_, leg):
+    lv = leg.vars
+    inner = interval_label(lv['inner'], *bin_.bounds[lv['inner']])
+    if lv['group']:
+        group = interval_label(lv['group'], *bin_.bounds[lv['group']])
+        return f"{inner} #times {group}"
+    return inner
+
+
+def _fit_hist_value(hist):
+    """Sum a FitDiagnostics histogram's yield and bin errors."""
+    if not hist or not hist.InheritsFrom('TH1'):
+        raise KeyError("FitDiagnostics histogram is missing or is not a TH1")
+    value = sum(float(hist.GetBinContent(i)) for i in range(1, hist.GetNbinsX() + 1))
+    variance = sum(float(hist.GetBinError(i)) ** 2 for i in range(1, hist.GetNbinsX() + 1))
+    return value, math.sqrt(max(variance, 0.0))
+
+
+def _resolve_fit_channel(shapes, bin_name):
+    names = [key.GetName() for key in shapes.GetListOfKeys()
+             if key.GetClassName().startswith('TDirectory')]
+    if bin_name in names:
+        return bin_name
+    matches = [name for name in names if name.endswith('_' + bin_name)]
+    if len(matches) == 1:
+        return matches[0]
+    if not matches:
+        raise KeyError(f"FitDiagnostics shapes_fit_b has no channel for {bin_name}")
+    raise KeyError(f"FitDiagnostics channel {bin_name} is ambiguous: {matches}")
+
+
+def read_fit_predictions(path, bins, components=()):
+    """Read post-fit background yields/errors and optional process components from ROOT."""
+    f = ROOT.TFile.Open(str(path))
+    if not f or f.IsZombie():
+        raise OSError(f"cannot open masked FitDiagnostics file {path}")
+    shapes = f.Get('shapes_fit_b')
+    if not shapes:
+        f.Close()
+        raise KeyError(f"{path}: no shapes_fit_b directory")
+    out = {}
+    try:
+        for bin_ in bins:
+            name = _resolve_fit_channel(shapes, bin_.name)
+            channel = shapes.Get(name)
+            total, error = _fit_hist_value(channel.Get('total_background'))
+            process_yields = {}
+            for proc in components:
+                proc_hist = channel.Get(proc)
+                if not proc_hist:
+                    raise KeyError(f"{path}: missing process {proc} in shapes_fit_b/{name}")
+                process_yields[proc] = _fit_hist_value(proc_hist)[0]
+            out[bin_.name] = {
+                'prediction': total,
+                'error': error,
+                'components': process_yields,
+            }
+    finally:
+        f.Close()
+    return out
+
+
+def calculate_kappa(pair, counts):
+    """Anchor-normalized VR/CR transfer ratios and their shared-anchor covariance."""
+    a_cr = counts[pair.cr_bins[0].name]
+    a_vr = counts[pair.sr_bins[0].name]
+    if a_cr <= 0 or a_vr <= 0:
+        return ([{'cr_bin': cr_bin, 'vr_bin': vr_bin, 'value': None,
+                  'error_lo': None, 'error_hi': None, 'log_variance': None}
+                 for cr_bin, vr_bin in zip(pair.cr_bins[1:], pair.sr_bins[1:])], [], [])
+    anchor_log_variance = 1.0 / a_cr + 1.0 / a_vr
+    records = []
+    for cr_bin, vr_bin in zip(pair.cr_bins[1:], pair.sr_bins[1:]):
+        ncr, nvr = counts[cr_bin.name], counts[vr_bin.name]
+        if ncr <= 0:
+            records.append({'cr_bin': cr_bin, 'vr_bin': vr_bin, 'value': None,
+                            'error_lo': None, 'error_hi': None, 'log_variance': None})
+            continue
+        value = (nvr / ncr) / (a_vr / a_cr)
+        if nvr == 0:
+            upper = (poisson_interval(0)[1] / ncr) / (a_vr / a_cr)
+            records.append({'cr_bin': cr_bin, 'vr_bin': vr_bin, 'value': value,
+                            'error_lo': 0.0, 'error_hi': upper, 'log_variance': None})
+            continue
+        log_variance = 1.0 / ncr + 1.0 / nvr + anchor_log_variance
+        records.append({'cr_bin': cr_bin, 'vr_bin': vr_bin, 'value': value,
+                        'error_lo': value * math.sqrt(log_variance),
+                        'error_hi': value * math.sqrt(log_variance),
+                        'log_variance': log_variance})
+    valid = [r for r in records if r['value'] is not None]
+    covariance = []
+    for i, left in enumerate(valid):
+        row = []
+        for j, right in enumerate(valid):
+            if left['value'] == 0 or right['value'] == 0:
+                row.append(0.0)
+            else:
+                log_cov = anchor_log_variance
+                if i == j:
+                    log_cov += left['log_variance'] - anchor_log_variance
+                row.append(left['value'] * right['value'] * log_cov)
+        covariance.append(row)
+    return records, valid, covariance
+
+
+def _draw_covariance_graph(drawer, name, title, rows, groups, outpath):
+    points, labels = [], []
+    for row in rows:
+        labels.append(row['label'])
+        points.append(row['point'])
+    n = len(labels)
+    if not n:
+        return
+    finite = [p for p in points if p is not None]
+    ymax = max([1.5] + [p[0] + p[2] for p in finite]) * 1.15
+    ymin = max(0.0, min([0.5] + [p[0] - p[1] for p in finite]) - 0.15)
+    c = drawer.keep(ROOT.TCanvas(f"c_{name}_{leg_safe(title)}", "", 1350, 760))
+    c.SetLeftMargin(0.10)
+    c.SetRightMargin(0.03)
+    c.SetTopMargin(0.09)
+    c.SetBottomMargin(0.27)
+    frame = drawer.frame(f"fr_{name}_{leg_safe(title)}", n, ymin, ymax,
+                         "#kappa_{i} = (N_{VR,i}/N_{CR,i})/(N_{VR,a}/N_{CR,a})",
+                         labels, label_size=min(0.045, 0.60 / max(n, 1)))
+    frame.GetXaxis().LabelsOption("v")
+    frame.GetYaxis().SetTitleSize(0.045)
+    frame.GetYaxis().SetTitleOffset(1.0)
+    frame.Draw("AXIS")
+    one = drawer.keep(ROOT.TLine(0, 1, n, 1))
+    one.SetLineStyle(2)
+    one.Draw()
+    drawer.group_decorations(c, frame, groups, ymin, ymax, False,
+                             label_y_frac=0.92, text_size=0.035)
+    g = drawer.points([(i + 0.5, p[0], p[1], p[2])
+                       for i, p in enumerate(points) if p is not None],
+                      20, ROOT.kBlack, 1.25)
+    if g:
+        g.Draw("P SAME")
+    c.RedrawAxis()
+    drawer.header(c)
+    drawer.save(c, outpath)
+
+
+def leg_safe(text):
+    return re.sub(r'[^A-Za-z0-9_]+', '_', str(text))
+
+
+def make_kappa_closure(leg, counts, drawer, outdir):
+    rows, groups, covariance_by_pair, table = [], [], {}, [
+        f"# Anchor-normalized shape-transfer closure, {leg.name}",
+        "# Errors use the delta method; empty VR bins use a Garwood upper limit.",
+        "# Bins in a pair share anchor uncertainty; see the covariance matrix JSON.", "",
+    ]
+    for pair in leg.pairs:
+        pair_records, valid, covariance = calculate_kappa(pair, counts)
+        start = len(rows)
+        pair_label = pair.summary_label
+        cov_idx = 0
+        pair_entries = []
+        for record in pair_records:
+            vr_bin = record['vr_bin']
+            value = record['value']
+            err_lo, err_hi = record['error_lo'], record['error_hi']
+            label = _bin_display_label(vr_bin, leg)
+            point = (value, err_lo, err_hi) if value is not None else None
+            rows.append({'label': label, 'point': point})
+            pair_entries.append({
+                'cr_bin': record['cr_bin'].name,
+                'vr_bin': vr_bin.name,
+                'kappa': value,
+                'marginal_error_low': err_lo,
+                'marginal_error_high': err_hi,
+                'covariance_index': cov_idx if value is not None else None,
+            })
+            if value is not None:
+                cov_idx += 1
+            table.append(f"{pair.cr} -> {pair.sr} | {record['cr_bin'].name} -> {vr_bin.name} | "
+                         f"kappa={value:.6g} -{err_lo:.6g}/+{err_hi:.6g}" if value is not None else
+                         f"{pair.cr} -> {pair.sr} | {record['cr_bin'].name} -> {vr_bin.name} | "
+                         "undefined (zero CR or anchor count)")
+        if len(rows) > start:
+            groups.append((pair_label, list(range(start, len(rows)))))
+        covariance_by_pair[pair.cr] = {
+            'bins': [entry for entry in pair_entries if entry['kappa'] is not None],
+            'covariance': covariance,
+            'all_bins': pair_entries,
+        }
+        table.append("")
+    _draw_covariance_graph(drawer, f"kappa_{leg.name}", leg.name, rows, groups,
+                           outdir / "kappa_closure")
+    (outdir / "kappa_closure_table.txt").write_text("\n".join(table) + "\n")
+    (outdir / "kappa_closure_covariance.json").write_text(
+        json.dumps({'leg': leg.name, 'pairs': covariance_by_pair}, indent=2) + "\n"
+    )
+
+
+def _draw_yield_comparison(drawer, name, title, rows, groups, outpath, ylabel="Observed / predicted"):
+    n = len(rows)
+    if not n:
+        return
+    topmax = max([1.0] + [r['observed'] + poisson_interval(r['observed'])[1] - r['observed']
+                          for r in rows])
+    topmax = max(topmax, max([r['prediction'] + r['error']
+                              for r in rows if r.get('prediction') is not None] or [0.0])) * 1.45
+    canvas = drawer.keep(ROOT.TCanvas(f"c_{name}", "", 1450, 850))
+    top = drawer.keep(ROOT.TPad(f"top_{name}", "", 0, 0.31, 1, 1))
+    bot = drawer.keep(ROOT.TPad(f"bot_{name}", "", 0, 0, 1, 0.31))
+    top.SetLeftMargin(0.10)
+    top.SetRightMargin(0.03)
+    top.SetTopMargin(0.11)
+    top.SetBottomMargin(0.03)
+    bot.SetLeftMargin(0.10)
+    bot.SetRightMargin(0.03)
+    bot.SetTopMargin(0.03)
+    bot.SetBottomMargin(0.40)
+    top.Draw()
+    bot.Draw()
+
+    labels = [r['label'] for r in rows]
+    top.cd()
+    frame = drawer.frame(f"fr_top_{name}", n, 0, topmax, "Events", labels,
+                         label_size=min(0.045, 0.65 / max(n, 1)))
+    frame.GetXaxis().SetLabelSize(0)
+    frame.GetYaxis().SetTitleSize(0.05)
+    frame.Draw("AXIS")
+    drawer.group_decorations(top, frame, groups, 0, topmax, False,
+                             label_y_frac=0.94, text_size=0.035)
+
+    xdata, ydata, dlo, dhi = [], [], [], []
+    xpred, ypred, perr = [], [], []
+    xsim, ysim, serr = [], [], []
+    components = OrderedDict()
+    for i, row in enumerate(rows):
+        x = i + 0.5
+        count = row['observed']
+        lo, hi = poisson_interval(count)
+        xdata.append(x); ydata.append(count); dlo.append(count - lo); dhi.append(hi - count)
+        if row.get('prediction') is not None:
+            xpred.append(x); ypred.append(row['prediction']); perr.append(row['error'])
+        if row.get('simultaneous') is not None:
+            xsim.append(x); ysim.append(row['simultaneous']); serr.append(row.get('simultaneous_error', 0.0))
+        for label, value in row.get('components', {}).items():
+            components.setdefault(label, []).append((x, value))
+
+    prediction_graph = None
+    if xpred:
+        # Give each per-bin uncertainty box a visible width; zero x errors make E2
+        # collapse to a line in ROOT and hide the prediction band.
+        half_bin = 0.34
+        prediction_graph = drawer.graph(xpred, ypred, [half_bin] * len(xpred), [half_bin] * len(xpred),
+                                        perr, perr, 25, ROOT.kAzure + 2, 1.1)
+        prediction_graph.SetFillColorAlpha(ROOT.kAzure - 9, 0.34)
+        prediction_graph.SetFillStyle(1001)
+        prediction_graph.Draw("E2 SAME")
+        prediction_graph.Draw("P SAME")
+    data_graph = drawer.graph(xdata, ydata, [0.0] * len(xdata), [0.0] * len(xdata),
+                              dlo, dhi, 20, ROOT.kBlack, 1.25)
+    data_graph.Draw("P SAME")
+    simultaneous_graph = None
+    if xsim:
+        simultaneous_graph = drawer.graph(xsim, ysim, [0.0] * len(xsim), [0.0] * len(xsim),
+                                          serr, serr, 24, ROOT.kMagenta + 1, 1.1)
+        simultaneous_graph.Draw("P SAME")
+    component_graphs = {}
+    for label, values in components.items():
+        if not values:
+            continue
+        color, marker = ((ROOT.kOrange + 7, 22) if "prompt" in label.lower()
+                         else (ROOT.kGreen + 2, 23))
+        offset = 0.11 if "prompt" in label.lower() else -0.11
+        g = drawer.points([(x + offset, value, 0.0, 0.0) for x, value in values], marker, color, 1.0)
+        if g:
+            g.Draw("P SAME")
+            component_graphs[label] = g
+
+    legend = drawer.keep(ROOT.TLegend(0.12, 0.77, 0.56, 0.90))
+    legend.SetBorderSize(0)
+    legend.SetFillStyle(0)
+    legend.SetTextSize(0.032)
+    legend.SetNColumns(2)
+    legend.AddEntry(data_graph, "Observed", "pe")
+    if prediction_graph:
+        legend.AddEntry(prediction_graph, "Masked-fit background", "fpe")
+    if simultaneous_graph:
+        legend.AddEntry(simultaneous_graph, "Simultaneous-fit diagnostic", "pe")
+    for label, graph in component_graphs.items():
+        legend.AddEntry(graph, label, "p")
+    legend.Draw()
+    drawer.header(top)
+    top.RedrawAxis()
+
+    bot.cd()
+    ratio_values = [r['observed'] / r['prediction'] for r in rows
+                    if r.get('prediction') is not None and r['prediction'] > 0]
+    ratio_errors = [(poisson_interval(r['observed'])[1] - r['observed']) / r['prediction']
+                    for r in rows if r.get('prediction') is not None and r['prediction'] > 0]
+    rmax = min(5.0, max([2.0] + [v + e for v, e in zip(ratio_values, ratio_errors)]) * 1.2)
+    rframe = drawer.frame(f"fr_bot_{name}", n, 0, rmax, ylabel, labels,
+                         label_size=min(0.060, 0.85 / max(n, 1)))
+    rframe.GetXaxis().LabelsOption("v")
+    rframe.GetYaxis().SetTitleSize(0.10)
+    rframe.GetYaxis().SetLabelSize(0.085)
+    rframe.GetYaxis().SetTitleOffset(0.48)
+    rframe.GetXaxis().SetTitleSize(0.11)
+    rframe.GetXaxis().SetLabelSize(min(0.060, 0.85 / max(n, 1)))
+    rframe.Draw("AXIS")
+    drawer.group_decorations(bot, rframe, groups, 0, rmax, False,
+                             label_y_frac=2, text_size=0.03)
+    one = drawer.keep(ROOT.TLine(0, 1, n, 1))
+    one.SetLineStyle(2)
+    one.Draw()
+    if xpred:
+        rel = [e / p if p > 0 else 0.0 for p, e in zip(ypred, perr)]
+        fit_band = drawer.graph(xpred, [1.0] * len(xpred), [half_bin] * len(xpred),
+                                [half_bin] * len(xpred), rel, rel, 0, ROOT.kAzure + 2, 1.0)
+        fit_band.SetFillColorAlpha(ROOT.kAzure - 9, 0.34)
+        fit_band.SetFillStyle(1001)
+        fit_band.Draw("E2 SAME")
+        ratio_pts = []
+        for i, row in enumerate(rows):
+            pred = row.get('prediction')
+            if pred is None or pred <= 0:
+                continue
+            obs = row['observed']
+            lo, hi = poisson_interval(obs)
+            ratio_pts.append((i + 0.5, obs / pred, (obs - lo) / pred, (hi - obs) / pred))
+        data_ratio = drawer.points(ratio_pts, 20, ROOT.kBlack, 1.15)
+        if data_ratio:
+            data_ratio.Draw("P SAME")
+    bot.RedrawAxis()
+    drawer.save(canvas, outpath)
+
+
+def make_heldout_yields(leg, counts, drawer, outdir):
+    fit_bins = [b for pair in leg.pairs for b in pair.sr_bins[1:]]
+    masked = read_fit_predictions(leg.masked_fit_result, fit_bins)
+    simultaneous = (read_fit_predictions(leg.simultaneous_fit_result, fit_bins)
+                    if leg.simultaneous_fit_result else {})
+    rows, groups = [], []
+    for pair in leg.pairs:
+        start = len(rows)
+        order, _ = layout([b.bounds for b in pair.sr_bins], leg.vars)
+        for idx in order:
+            if idx == 0:  # the first configured target bin is the retained normalization anchor
+                continue
+            bin_ = pair.sr_bins[idx]
+            fit = masked[bin_.name]
+            sim = simultaneous.get(bin_.name)
+            rows.append({
+                'label': _bin_display_label(bin_, leg),
+                'channel': bin_.name,
+                'observed': counts[bin_.name],
+                'prediction': fit['prediction'],
+                'error': fit['error'],
+                'simultaneous': sim['prediction'] if sim else None,
+                'simultaneous_error': sim['error'] if sim else 0.0,
+                'components': {},
+            })
+        if len(rows) > start:
+            groups.append((pair.summary_label, list(range(start, len(rows)))))
+    _draw_yield_comparison(drawer, f"heldout_{leg.name}", leg.name, rows, groups,
+                           outdir / "heldout_yields")
+    lines = [f"# Held-out VR yields, {leg.name}",
+             f"# masked fit ({leg.mask_name}): {leg.masked_fit_result}",
+             f"# unmasked diagnostic fit: {leg.simultaneous_fit_result or 'not configured'}",
+             "# The configured first-bin normalization anchor is retained in the likelihood and omitted here.", ""]
+    for r in rows:
+        lines.append(f"{r['channel']}  observed={r['observed']}  "
+                     f"masked_prediction={r['prediction']:.6g} +/- {r['error']:.6g}  "
+                     f"simultaneous={r['simultaneous'] if r['simultaneous'] is not None else 'NA'}")
+    (outdir / "heldout_yields_table.txt").write_text("\n".join(lines) + "\n")
+
+
+def _abcd_bin_index(bin_):
+    match = re.search(r'(\d{2})$', bin_.name)
+    return match.group(1) if match else bin_.name
+
+
+def _abcd_channel_label(channel, is_target=False):
+    if is_target:
+        return "Late non-BH target"
+    low = channel.lower()
+    if 'bhlate' in low:
+        return "BH late control"
+    if 'medisolate' in low:
+        return "MedIso late"
+    if 'tightisoearly' in low:
+        return "TightIso early"
+    if 'medisoearly' in low:
+        return "MedIso early"
+    return channel
+
+
+def make_abcd_closure(leg, counts, drawer, outdir):
+    for fit_index, fit in enumerate(leg.abcd):
+        required_bins = list(fit.target_bins)
+        for bins in fit.control_bins.values():
+            required_bins.extend(bins)
+        required_bins.extend(fit.beam_halo_bins)
+        if any(b.name not in counts for b in required_bins):
+            missing = [b.name for b in required_bins if b.name not in counts]
+            print(f"[{leg.name}] ABCD closure skipped; saved counts lack {len(missing)} bins "
+                  f"(e.g. {missing[0]}). Rerun counting without --counts.")
+            continue
+
+        component_names = ['bkg'] + fit.target_processes
+        predictions = read_fit_predictions(leg.masked_fit_result, fit.target_bins,
+                                           components=component_names)
+        controls = []
+        if fit.beam_halo_channel and fit.beam_halo_bins:
+            controls.append((fit.beam_halo_channel, fit.beam_halo_bins))
+        controls.extend((ch, fit.control_bins[ch]) for ch in fit.control_channels)
+        control_maps = {
+            ch: {_abcd_bin_index(b): b for b in bins}
+            for ch, bins in controls
+        }
+
+        rows, groups, table = [], [], [
+            f"# Delayed-photon ABCD closure, {leg.name}",
+            f"# target: {fit.target}; masked fit: {leg.masked_fit_result}",
+            "# Target total is compared with observed counts; components are shown separately.", "",
+        ]
+        for target_bin in fit.target_bins:
+            suffix = _abcd_bin_index(target_bin)
+            start = len(rows)
+            for channel, _ in controls:
+                control_bin = control_maps[channel].get(suffix)
+                if control_bin is None:
+                    raise ValueError(f"{leg.name} ABCD config: no {channel} bin matches {suffix}")
+                rows.append({
+                    'label': _abcd_channel_label(channel),
+                    'channel': control_bin.name,
+                    'observed': counts[control_bin.name],
+                    'prediction': None,
+                    'error': 0.0,
+                    'components': {},
+                })
+            fit_values = predictions[target_bin.name]
+            components = {
+                'Beam-halo transfer (bkg)': fit_values['components']['bkg'],
+                'Prompt ABCD (bkgprompt)': fit_values['components'].get('bkgprompt', 0.0),
+            }
+            total_components = sum(components.values())
+            if not math.isclose(total_components, fit_values['prediction'], rel_tol=1e-4, abs_tol=1e-3):
+                print(f"[{leg.name}] warning: component sum for {target_bin.name} is "
+                      f"{total_components:.6g}, total_background is {fit_values['prediction']:.6g}")
+            rows.append({
+                'label': _abcd_channel_label(fit.target, is_target=True),
+                'channel': target_bin.name,
+                'observed': counts[target_bin.name],
+                'prediction': fit_values['prediction'],
+                'error': fit_values['error'],
+                'components': components,
+            })
+            groups.append((_bin_display_label(target_bin, leg), list(range(start, len(rows)))))
+            obs = counts[target_bin.name]
+            ratio = obs / fit_values['prediction'] if fit_values['prediction'] > 0 else float('nan')
+            table.append(f"{target_bin.name}: observed={obs}, total={fit_values['prediction']:.6g} "
+                         f"+/- {fit_values['error']:.6g}, bkg(BH)={components['Beam-halo transfer (bkg)']:.6g}, "
+                         f"bkgprompt={components['Prompt ABCD (bkgprompt)']:.6g}, data/pred={ratio:.6g}")
+            for channel, _ in controls:
+                control_bin = control_maps[channel][suffix]
+                table.append(f"  {control_bin.name}: observed={counts[control_bin.name]}")
+        suffix = f"_{fit_index}" if len(leg.abcd) > 1 else ""
+        name = f"abcd_{leg.name}{suffix}"
+        _draw_yield_comparison(drawer, name, leg.name, rows, groups,
+                               outdir / f"delayed_photon_abcd{suffix}")
+        (outdir / f"delayed_photon_abcd_table{suffix}.txt").write_text("\n".join(table) + "\n")
+
+
 def make_plots(legs, counts, drawer, output):
     for leg in legs:
         cnt = counts[leg.name]
         outdir = Path(output) / leg.name
+        outdir.mkdir(parents=True, exist_ok=True)
         results = []
         for pair in leg.pairs:
             cr = [cnt[b.name] for b in pair.cr_bins]
@@ -872,3 +1457,7 @@ def make_plots(legs, counts, drawer, output):
             xcounts = dict(xcr)
             xcounts.update({f"{p.sr} (VR)": xsr[p.cr] for p in leg.pairs if p.cr in xsr})
         write_table(leg, results, xcounts, outdir / "tf_closure_table.txt")
+        make_kappa_closure(leg, cnt, drawer, outdir)
+        if leg.masked_fit_result:
+            make_heldout_yields(leg, cnt, drawer, outdir)
+            make_abcd_closure(leg, cnt, drawer, outdir)

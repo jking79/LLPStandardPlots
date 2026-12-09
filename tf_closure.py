@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-tf_closure.py - shape-transfer (TF) closure plots in the validation regions, data only.
+tf_closure.py - shape-transfer and masked-fit closure plots in validation regions.
 
 For every shape-transfer CR -> SR channel pair of the LLPCombine validation configs (high-dm
 and compressed legs), counts the data in the CR and pseudo-SR (VR) bins with the configs' own
@@ -9,6 +9,9 @@ cut strings (one RDataFrame event loop) and draws, per leg:
   <output>/<leg>/tf_closure_summary.*        the ratio panels of every pair side by side
   <output>/<leg>/cross_category.*            normalized CR shapes of every pair on one grid
   <output>/<leg>/tf_closure_table.txt        counts, shape ratios, anchor-normalized closure
+  <output>/<leg>/heldout_yields.*            data vs masked-fit predictions in held-out bins
+  <output>/<leg>/delayed_photon_abcd.*       ABCD controls, target and predicted components
+  <output>/<leg>/kappa_closure.*             anchor-normalized closure with covariance output
   <output>/tf_closure_canvases.root          every canvas, one directory per leg
   <output>/tf_closure_counts.json            the counts: replot with --counts, no event loop
 
@@ -67,7 +70,8 @@ def main():
         formats = [formats]
 
     if args.counts:
-        counts = tc.load_counts(args.counts, sel)
+        optional_counts = {leg.name: tc.optional_abcd_count_keys(leg) for leg in legs}
+        counts = tc.load_counts(args.counts, sel, optional=optional_counts)
     else:
         files = _expand_globs(cfg['data'], cfg.get('base_dir'), xrootd=not args.local_eos)
         if not files:

@@ -18,7 +18,7 @@ A flexible plotting framework for Long-Lived Particle (LLP) analyses, designed t
 | `replot_yields.py` | Redraw the Data/MC plots from a yields file with MC scale factors (seconds) |
 | `fit_sfs.py` | Likelihood fit of per-process (× era) MC scale factors to data from a yields file |
 | `grid_plots.py` | `main.py` with each region's analysis bin grid (from an LLPCombine master config) drawn on the 2D plots |
-| `tf_closure.py` | Shape-transfer closure in the validation regions: CR vs pseudo-SR kinematic shapes in data for every shape-transfer channel pair |
+| `tf_closure.py` | Data-only CR/VR shape transfer, masked-fit held-out yields, delayed-photon ABCD closure, and anchor-normalized closure |
 
 ---
 
@@ -367,7 +367,7 @@ python fit_plots.py \
     --sr-color --format pdf
 ```
 
-## `tf_closure.py` — Shape-Transfer Closure
+## `tf_closure.py` — Shape-Transfer and Masked-Fit Closure
 
 Supports the shape-transfer (TF) background estimate: for every CR → SR pair in
 `shape_transfer_fit.channel_association` of the LLPCombine **validation** fit configs (pairs with a
@@ -387,9 +387,28 @@ Per leg (`<output>/<leg>/`):
 | `tf_closure_table.txt` | Counts, shape ratios and the anchor-normalized closure (SR_i/CR_i)/(SR_anchor/CR_anchor) |
 
 Plus `<output>/tf_closure_canvases.root` (every canvas, one directory per leg; open in batch mode
-to re-save) and `<output>/tf_closure_counts.json`. To restyle without rerunning over the data, pass
-the counts back with `--counts`. The stored cut strings are compared against the current configs,
-and the script warns if they differ.
+to re-save) and `<output>/tf_closure_counts.json`. The AdjAmp config also names one representative
+masked and unmasked FitDiagnostics result per leg. The masked result supplies post-fit background
+yields and uncertainties; **observed counts are read from the saved counts JSON**. The shape-transfer
+anchor stays in the fit and is identified separately, while the other configured shape-transfer
+targets are held out. The unmasked fit is shown only as a simultaneous-fit diagnostic marker.
+
+Additional outputs when masked fit files are configured:
+
+| Output | Content |
+|--------|---------|
+| `heldout_yields.*` | Observed counts with Poisson intervals, masked-fit background predictions and uncertainties, and an observed/predicted panel for non-anchor shape-transfer targets |
+| `delayed_photon_abcd.*` | Three ABCD controls and the beam-halo late control alongside the held-out late non-BH target; target prompt and beam-halo components are identified separately and compared with data as a sum |
+| `kappa_closure.*` | Anchor-normalized \(\kappa_i=(N_{VR,i}/N_{CR,i})/(N_{VR,a}/N_{CR,a})\) values around one |
+| `kappa_closure_table.txt` | Per-bin \(\kappa_i\) and marginal delta-method uncertainty |
+| `kappa_closure_covariance.json` | Per-category covariance matrix, including the shared-anchor contribution across bins |
+
+The existing AdjAmp `tf_closure_counts.json` predates the added ABCD count selections. If it is
+passed with `--counts`, the shape-transfer and kappa plots are still made, and ABCD is skipped with
+a warning. To populate the ABCD controls and target counts, back up that JSON if you want to keep its
+old copy, then rerun the event loop once without `--counts`; the expanded selections are saved to
+the configured counts path. Later style-only reruns can pass that updated JSON. Stored cut strings
+are compared with the current configs, and the script warns if they differ.
 
 ```bash
 # cmslpc

@@ -21,6 +21,11 @@ output: tf_closure_vAdjAmp
 legs:
   - name: uncompressed
     analysis_type: uncompressed
+    mask_name: all_validation
+    # One representative SMS point supplies the background-only fit. The b-only fit should be
+    # independent of the signal point; compare a few outputs before using this as a fixed input.
+    masked_fit_result: ../LLPCombine/datacards_BigGuy_NonCompressed_Validation_vAdjAmp_AllYears/gogoGZ_2300_1300_1000_10/fitDiagnostics_masked_all_validation.root
+    simultaneous_fit_result: ../LLPCombine/datacards_BigGuy_NonCompressed_Validation_vAdjAmp_AllYears/gogoGZ_2300_1300_1000_10/fitDiagnostics_yield.root
     analysis_config:
       - ../LLPCombine/config_master/adjamp/BigGuy_NonCompressed_Validation_AnalysisConfig.yaml
       - /uscms_data/d3/anazario/YOURWORKINGAREA/CMSSW_15_1_0_patch5/src/LLPCombine/config_master/adjamp/BigGuy_NonCompressed_Validation_AnalysisConfig.yaml
@@ -46,6 +51,9 @@ legs:
 
   - name: compressed
     analysis_type: compressed
+    mask_name: all_validation
+    masked_fit_result: ../LLPCombine/datacards_LittleGuy_Compressed_Validation_vAdjAmp_AllYears/gogoGZ_2300_1300_1000_10/fitDiagnostics_masked_all_validation.root
+    simultaneous_fit_result: ../LLPCombine/datacards_LittleGuy_Compressed_Validation_vAdjAmp_AllYears/gogoGZ_2300_1300_1000_10/fitDiagnostics_yield.root
     analysis_config:
       - ../LLPCombine/config_master/adjamp/LittleGuy_Compressed_Validation_AnalysisConfig.yaml
       - /uscms_data/d3/anazario/YOURWORKINGAREA/CMSSW_15_1_0_patch5/src/LLPCombine/config_master/adjamp/LittleGuy_Compressed_Validation_AnalysisConfig.yaml
