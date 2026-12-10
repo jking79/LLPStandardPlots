@@ -133,6 +133,7 @@ class Leg:
     masked_fit_result: Path = None
     simultaneous_fit_result: Path = None
     mask_name: str = 'all_validation'
+    masked_products: tuple = ('heldout_yields', 'delayed_photon_abcd')
 
     @property
     def vars(self):
@@ -254,6 +255,15 @@ def load_leg(spec, base_dirs):
         value = spec.get(key)
         return resolve_master_config(value, base_dirs) if value else None
 
+    masked_products = tuple(spec.get('masked_products', ('heldout_yields', 'delayed_photon_abcd')))
+    allowed_masked_products = {'heldout_yields', 'delayed_photon_abcd'}
+    unknown_masked_products = set(masked_products) - allowed_masked_products
+    if unknown_masked_products:
+        raise ValueError(f"leg {spec['name']}: unknown masked_products {sorted(unknown_masked_products)}; "
+                         f"choose from {sorted(allowed_masked_products)}")
+    if masked_products and not spec.get('masked_fit_result'):
+        raise ValueError(f"leg {spec['name']}: masked_products requires masked_fit_result")
+
     edges = {k: [float(x) for x in v] for k, v in
              ((spec.get('cross_category') or {}).get('edges') or {}).items()}
     lv = LEG_VARS[analysis_type]
@@ -266,6 +276,7 @@ def load_leg(spec, base_dirs):
         masked_fit_result=optional_path('masked_fit_result'),
         simultaneous_fit_result=optional_path('simultaneous_fit_result'),
         mask_name=spec.get('mask_name', 'all_validation'),
+        masked_products=masked_products,
     )
 
 
@@ -336,7 +347,7 @@ def selections(legs):
     """{leg: {key: cut}} of everything to count.
 
     Keys: '<bin>' and 'xcat/<channel>/<cell>' (cross-category grid, CR and SR channels).
-    If masked-fit paths are configured, include every ABCD control and target bin too.
+    If the delayed-photon ABCD product is selected, include its extra control and target bins too.
     """
     out = {}
     for leg in legs:
@@ -356,7 +367,7 @@ def selections(legs):
                     base = and_cuts(Pair.common_cuts(bins))
                     for cname, ccut, _ in cross_cells(leg):
                         sel[f"xcat/{ch}/{cname}"] = f"{base} && ({ccut})"
-        if leg.masked_fit_result:
+        if leg.masked_fit_result and 'delayed_photon_abcd' in leg.masked_products:
             for fit in leg.abcd:
                 for b in fit.target_bins:
                     add_bin(b)
@@ -371,7 +382,7 @@ def selections(legs):
 
 def optional_abcd_count_keys(leg):
     """ABCD data selections absent from older tf_closure_counts.json files."""
-    if not leg.masked_fit_result:
+    if not leg.masked_fit_result or 'delayed_photon_abcd' not in leg.masked_products:
         return set()
     return {
         b.name
@@ -1458,6 +1469,7 @@ def make_plots(legs, counts, drawer, output):
             xcounts.update({f"{p.sr} (VR)": xsr[p.cr] for p in leg.pairs if p.cr in xsr})
         write_table(leg, results, xcounts, outdir / "tf_closure_table.txt")
         make_kappa_closure(leg, cnt, drawer, outdir)
-        if leg.masked_fit_result:
+        if leg.masked_fit_result and 'heldout_yields' in leg.masked_products:
             make_heldout_yields(leg, cnt, drawer, outdir)
+        if leg.masked_fit_result and 'delayed_photon_abcd' in leg.masked_products:
             make_abcd_closure(leg, cnt, drawer, outdir)

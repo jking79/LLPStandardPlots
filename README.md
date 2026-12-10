@@ -425,6 +425,24 @@ python tf_closure.py --config config/tf_closure_vAdjAmp.yaml --workers 8
 python tf_closure.py --config config/tf_closure_vAdjAmp.yaml --counts tf_closure_vAdjAmp/tf_closure_counts.json
 ```
 
+Focused masked-fit outputs have separate configs. The shape-transfer config reads
+the `shape_transfer` masked ROOT files and makes only the held-out shape-transfer
+yield plots; the delayed-photon config reads the `delayed_photon_abcd` masked
+files and makes only the ABCD closure plots. This avoids presenting a prediction
+from the wrong mask as a closure test:
+
+```bash
+python tf_closure.py --config config/tf_closure_vAdjAmp_delayed_photon_abcd.yaml --workers 8
+python tf_closure.py --config config/tf_closure_vAdjAmp_shape_transfer.yaml --counts tf_closure_vAdjAmp_delayed_photon_abcd/tf_closure_counts.json
+```
+
+The first run counts all selections needed for both products and saves them;
+the second reuses those counts. Each config expects its matching
+`fitDiagnostics_masked_<mask>.root` in the BigGuy and LittleGuy validation card
+directories. Update the `masked_fit_result` paths there if the files are stored
+elsewhere. The original `tf_closure_vAdjAmp.yaml` remains the all-validation
+configuration.
+
 The `*_vAdjAmp.yaml` configs for `main.py` similarly read data and SMS signal from `skims_vAdjAmp`
 while reading background MC from the same v54 path used by the existing configs. For example:
 
