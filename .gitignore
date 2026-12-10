@@ -8,5 +8,8 @@ __pycache__/
 *.eps
 *.root
 
+/combine_logger.out
+/tf_closure_vAdjAmp/
+
 # macOS Finder metadata
 .DS_Store
