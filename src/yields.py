@@ -24,6 +24,7 @@ from collections import OrderedDict
 import numpy as np
 import ROOT
 
+from src.input_config import eos_to_xrootd
 from src.lumi import detect_years, run_of_year
 from src.utils import parse_background_name
 
@@ -161,6 +162,7 @@ def write_yields(path, meta, hists):
 
 def read_yields(path):
     """Inverse of write_yields: (meta, hists) with the same structure as build_yields."""
+    path = eos_to_xrootd(path)
     f = ROOT.TFile.Open(str(path))
     if not f or f.IsZombie():
         raise IOError(f"cannot open yields file {path}")

@@ -64,8 +64,12 @@ get the total. Setting `lumi` instead keeps one global luminosity for every file
 """
 
 import glob as _glob
+import fnmatch as _fnmatch
 import os as _os
+import posixpath as _posixpath
 import re as _re
+import shutil as _shutil
+import subprocess as _subprocess
 
 try:
     import yaml
@@ -105,56 +109,96 @@ _EOS_XROOTD = (
 
 
 def eos_to_xrootd(path):
-    """Map a known /eos/... FUSE path to its root:// URL; other paths are returned unchanged."""
+    """Map a known /eos/... path to root://; reject unknown EOS mounts to prevent FUSE use."""
     path = str(path)
     for mount, server, remote in _EOS_XROOTD:
         if path.startswith(mount):
             return server + remote + path[len(mount):]
+    if path.startswith('/eos/'):
+        raise ValueError(
+            f"Unsupported EOS mount path '{path}'; no XRootD redirector is configured, "
+            "and /eos FUSE access is disabled."
+        )
     return path
 
 
-_xrootd_glob_ok = None
-
-
-def _xrootd_glob_available():
-    """True if fsspec-xrootd is importable; warns once and returns False otherwise."""
-    global _xrootd_glob_ok
-    if _xrootd_glob_ok is None:
-        try:
-            import fsspec_xrootd  # noqa: F401
-            _xrootd_glob_ok = True
-        except ImportError:
-            _xrootd_glob_ok = False
-            print("Warning: fsspec-xrootd not installed; reading /eos/... files through "
-                  "the FUSE mount instead of XRootD (same as --local-eos).")
-    return _xrootd_glob_ok
-
-
 def _expand_xrootd_glob(pattern):
-    """Expand a root://host//path pattern on the remote server (needs fsspec-xrootd)."""
-    import fsspec
-    host_end = pattern.index('/', len('root://'))   # end of 'root://host[:port]'
-    prefix = pattern[:host_end] + '/'
-    fs, _, paths = fsspec.get_fs_token_paths(pattern)
-    if not _glob.has_magic(pattern):
-        paths = [p for p in paths if fs.exists(p)]
-    return [prefix + p if p.startswith('/') else prefix + '/' + p for p in paths]
+    """Expand a leaf-name wildcard using the LPC XRootD CLI, without FUSE or fsspec."""
+    match = _re.match(r'^(root://[^/]+)//(.*)$', pattern)
+    if not match:
+        raise ValueError(f"Malformed XRootD URL: {pattern}")
+    endpoint, remote_tail = match.groups()
+    remote_path = '/' + remote_tail.lstrip('/')
+    directory, filename_pattern = _posixpath.split(remote_path)
+    if _glob.has_magic(directory):
+        raise ValueError(
+            f"XRootD wildcard directories are not supported in '{pattern}'; "
+            "put the wildcard in the filename portion of the input pattern"
+        )
+    if not _glob.has_magic(filename_pattern):
+        # Leave exact URLs for the ROOT reader to open; it will report missing files.
+        return [pattern]
+
+    xrdfs = _shutil.which('xrdfs')
+    if not xrdfs:
+        raise RuntimeError(
+            "Cannot expand XRootD input pattern because 'xrdfs' is not on PATH. "
+            "Run inside the LPC/CMSSW environment with the XRootD client available. "
+            "No /eos FUSE fallback will be attempted."
+        )
+    result = _subprocess.run(
+        [xrdfs, endpoint, 'ls', directory or '/'],
+        check=False, capture_output=True, text=True,
+    )
+    if result.returncode:
+        detail = result.stderr.strip() or result.stdout.strip() or f"exit code {result.returncode}"
+        raise RuntimeError(
+            f"XRootD listing failed for {endpoint}{directory}: {detail}. "
+            "Check the redirector, credentials, and EOS path; no FUSE fallback will be attempted."
+        )
+
+    matches = []
+    for line in result.stdout.splitlines():
+        entry = line.strip()
+        if not entry:
+            continue
+        if entry.startswith(endpoint):
+            entry = entry[len(endpoint):]
+        if not entry.startswith('/'):
+            entry = _posixpath.join(directory, entry)
+        if _fnmatch.fnmatchcase(_posixpath.basename(entry.rstrip('/')), filename_pattern):
+            matches.append(endpoint + '//' + entry.lstrip('/'))
+    matches = sorted(set(matches))
+    if not matches:
+        raise FileNotFoundError(
+            f"XRootD listing succeeded, but no entries matched '{filename_pattern}' "
+            f"in {endpoint}{directory}"
+        )
+    return matches
 
 
 def _expand_globs(patterns, base_dir=None, xrootd=True):
     """
     Expand a list of path strings / glob patterns (local or root://) to sorted concrete paths.
 
-    With xrootd=True, /eos/... paths on a known instance are read over XRootD
-    rather than through the FUSE mount.
+    Known /eos/... paths are converted to root:// URLs and expanded with xrdfs.
+    FUSE fallback is intentionally unsupported.
     """
     files = []
     for pattern in patterns:
         pattern = str(pattern)
         if base_dir and not _os.path.isabs(pattern) and not _is_xrootd(pattern):
             pattern = _os.path.join(base_dir, pattern)
-        if xrootd and eos_to_xrootd(pattern) != pattern and _xrootd_glob_available():
-            pattern = eos_to_xrootd(pattern)
+        if pattern.startswith('/eos/'):
+            converted = eos_to_xrootd(pattern)
+            if converted == pattern:
+                raise ValueError(
+                    f"Unsupported EOS mount path '{pattern}'; no XRootD redirector is "
+                    "configured, and /eos FUSE access is disabled."
+                )
+            if not xrootd:
+                raise ValueError("EOS FUSE input is disabled; use XRootD for /eos/... paths")
+            pattern = converted
         if _is_xrootd(pattern):
             matches = sorted(_expand_xrootd_glob(pattern))
         else:
@@ -292,8 +336,8 @@ def load_input_config(yaml_path, base_dir=None, xrootd=True):
 
     The optional signal_base_dir, background_base_dir, and data_base_dir each
     override the shared base_dir for that input category. The base_dir argument
-    overrides all category directories. With xrootd=True (default), files under
-    a known /eos/ mount are read via XRootD; False keeps the local paths.
+    overrides all category directories. Files under a known /eos/ mount are
+    converted to XRootD URLs by default. EOS FUSE access is rejected.
     """
     with open(yaml_path) as f:
         cfg = yaml.safe_load(f)

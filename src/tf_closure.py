@@ -38,6 +38,7 @@ import ROOT
 import yaml
 
 from src.grid import _flatten, cut_bounds, resolve_master_config
+from src.input_config import eos_to_xrootd
 from src.selections import is_blinded_selection
 
 INF = float('inf')
@@ -400,9 +401,11 @@ def check_blinding(sel):
 
 def check_branches(first_file, tree_name, sel):
     """Fail early, listing every branch the cuts need that the tree lacks."""
+    first_file = eos_to_xrootd(first_file)
     f = ROOT.TFile.Open(first_file)
     if not f or f.IsZombie():
-        raise OSError(f"cannot open {first_file}")
+        kind = "XRootD" if str(first_file).startswith("root://") else "ROOT"
+        raise OSError(f"{kind} could not open input {first_file}; check the URL and connectivity")
     t = f.Get(tree_name)
     if not t:
         raise KeyError(f"no tree '{tree_name}' in {first_file}")
@@ -421,6 +424,7 @@ def check_branches(first_file, tree_name, sel):
 
 def count(files, tree_name, sel, workers=1):
     """One RDataFrame event loop: {leg: {key: data events passing}}."""
+    files = [eos_to_xrootd(path) for path in files]
     if workers and workers > 1:
         ROOT.EnableImplicitMT(int(workers))
     vec = ROOT.std.vector('string')()
@@ -1005,6 +1009,7 @@ def _resolve_fit_channel(shapes, bin_name):
 
 def read_fit_predictions(path, bins, components=()):
     """Read post-fit background yields/errors and optional process components from ROOT."""
+    path = eos_to_xrootd(path)
     f = ROOT.TFile.Open(str(path))
     if not f or f.IsZombie():
         raise OSError(f"cannot open masked FitDiagnostics file {path}")

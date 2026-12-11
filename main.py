@@ -19,7 +19,8 @@ from src.utils import parse_signal_name, parse_background_name
 from src.config import AnalysisConfig, AnalysisMode, ModeConfig
 from src.lumi import resolve_run_lumis, print_lumi_table, LumiError
 from src.input_config import (load_input_config, apply_config_to_args,
-                               unique_files_from_groups, assemble_grouped_map)
+                               unique_files_from_groups, assemble_grouped_map,
+                               _expand_globs)
 from src.yields import build_yields, write_yields, default_yields_path
 
 def expand_input_paths(input_paths):
@@ -38,9 +39,16 @@ def expand_input_paths(input_paths):
     expanded_paths = []
     
     for path_str in input_paths:
-        if str(path_str).startswith('root://'):
-            # Remote XRootD file (already glob-expanded); Path() would mangle the '//'
-            expanded_paths.append(str(path_str))
+        path_str = str(path_str)
+        if path_str.startswith('root://') or path_str.startswith('/eos/'):
+            # Resolve EOS files remotely; never stat or open /eos through FUSE.
+            pattern = path_str
+            if not glob.has_magic(pattern) and not pattern.endswith('.root'):
+                pattern = pattern.rstrip('/') + '/*.root'
+            matches = _expand_globs([pattern])
+            if not matches:
+                raise FileNotFoundError(f"No XRootD ROOT files matched: {pattern}")
+            expanded_paths.extend(matches)
             continue
         path = Path(path_str)
 
@@ -445,9 +453,6 @@ def parse_arguments():
     parser.add_argument('--base-dir', default=None, metavar='DIR',
                        help="Override the config's base_dir for relative file entries "
                             "(local path or root://host//path)")
-    parser.add_argument('--local-eos', action='store_true', default=False,
-                       help='Read /eos/... files through the local FUSE mount instead of '
-                            'converting them to XRootD (the default)')
 
     # Output Format Options
     parser.add_argument('--format', choices=['root', 'pdf', 'png', 'eps'], default='root',
@@ -470,8 +475,7 @@ def main():
     data_groups = None
     signal_groups = None
     if args.input_config:
-        config = load_input_config(args.input_config, base_dir=args.base_dir,
-                                   xrootd=not args.local_eos)
+        config = load_input_config(args.input_config, base_dir=args.base_dir)
         apply_config_to_args(args, config['overrides'])
         if not args.signal:
             args.signal = config['signal_files']

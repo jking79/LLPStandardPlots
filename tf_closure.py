@@ -41,8 +41,6 @@ def parse_args():
     p.add_argument("--output", default=None, help="output folder (overrides the config)")
     p.add_argument("--format", nargs="+", default=None, help="pdf png eps root (overrides the config)")
     p.add_argument("--workers", type=int, default=1, help="RDataFrame threads")
-    p.add_argument("--local-eos", action="store_true",
-                   help="read /eos/... through the FUSE mount instead of XRootD")
     return p.parse_args()
 
 
@@ -73,7 +71,7 @@ def main():
         optional_counts = {leg.name: tc.optional_abcd_count_keys(leg) for leg in legs}
         counts = tc.load_counts(args.counts, sel, optional=optional_counts)
     else:
-        files = _expand_globs(cfg['data'], cfg.get('base_dir'), xrootd=not args.local_eos)
+        files = _expand_globs(cfg['data'], cfg.get('base_dir'))
         if not files:
             raise SystemExit("no data files matched")
         tc.check_branches(files[0], cfg.get('tree', 'kuSkimTree'), sel)

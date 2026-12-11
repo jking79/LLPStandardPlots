@@ -7,7 +7,7 @@
 # rjr_Ms[0] >= 2000 and rjr_Rs[0] >= 0.15 (lowest bin edges of the BigGuy configs):
 # the Ms plot has the Rs cut only, the Rs plot the Ms cut only, all others both.
 #
-# Run on cmslpc:  python main.py --input-config config/datamc_sv_promptpho_uncompressed_v54.yaml --workers 8 --local-eos
+# Run on cmslpc:  python main.py --input-config config/datamc_sv_promptpho_uncompressed_v54.yaml --workers 8
 
 base_dir: /eos/uscms/store/group/lpcsusylep/malazaro/KUCMSSkims/skims_v54/
 

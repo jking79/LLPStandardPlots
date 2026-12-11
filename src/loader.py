@@ -14,6 +14,7 @@ except ImportError:
 from src.selections import SelectionManager
 from src.config import (AnalysisConfig, AnalysisMode, ModeConfig, plane_key,
                         kinematic_cuts, kinematic_pass, describe_kinematic_cuts)
+from src.input_config import eos_to_xrootd
 
 
 
@@ -431,6 +432,7 @@ class DataLoader:
     def _load_one_file(self, file_path, branches, event_flags, custom_cuts, is_data,
                        custom_isr_pt_cuts=None):
         """Load and process a single file in chunks to bound memory usage."""
+        open_path = eos_to_xrootd(file_path)
         CHUNK_SIZE = 100_000
 
         event_result = {}
@@ -440,8 +442,10 @@ class DataLoader:
         if self.verbose:
             print(f"Loading {file_path}...  [RSS {self._rss_mb():.0f} MB]")
         try:
-            with uproot.open(file_path) as f:
+            with uproot.open(open_path) as f:
                 if self.tree_name not in f:
+                    if str(open_path).startswith('root://'):
+                        raise RuntimeError(f"XRootD input {file_path} has no tree {self.tree_name}")
                     print(f"  Warning: Tree {self.tree_name} not found in {file_path}")
                     return file_path, event_result, custom_result
 
@@ -655,6 +659,11 @@ class DataLoader:
                         custom_result[region] = file_data
 
         except Exception as e:
+            if str(open_path).startswith('root://'):
+                raise RuntimeError(
+                    f"XRootD read failed for {file_path}: {e}. Check that the active "
+                    "Python environment has Uproot's XRootD interface and that EOS is reachable."
+                ) from e
             print(f"  Error loading {file_path}: {e}")
 
         return file_path, event_result, custom_result

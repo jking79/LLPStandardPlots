@@ -6,8 +6,23 @@ A flexible plotting framework for Long-Lived Particle (LLP) analyses, designed t
 
 - `ROOT` (with `PyROOT` support)
 - `uproot`
+- LPC XRootD client (`xrdfs`) and Python XRootD bindings for Uproot remote reads
 - `numpy`
 - `cmsstyle` (CMS plotting style)
+
+On LPC, run inside the CMSSW environment that provides `xrdfs` and the Python
+XRootD client bindings used by Uproot. Check both in that same environment:
+
+```bash
+command -v xrdfs
+python3 -c 'import XRootD; print("XRootD Python bindings available")'
+```
+
+LPC EOS ROOT files are opened over `root://cmseos.fnal.gov//store/...`. Configs may
+use `/eos/uscms/store/...` paths; the shared input loader converts those paths to
+XRootD URLs and expands filename wildcards with `xrdfs`. If listing or reading
+through XRootD fails, the program exits with an error instead of falling back to
+the EOS FUSE mount. The `--local-eos` option is not supported.
 
 ## Scripts
 
@@ -447,7 +462,7 @@ The `*_vAdjAmp.yaml` configs for `main.py` similarly read data and SMS signal fr
 while reading background MC from the same v54 path used by the existing configs. For example:
 
 ```bash
-python main.py --input-config config/datamc_sv_promptpho_uncompressed_vAdjAmp.yaml --workers 8 --local-eos
+python main.py --input-config config/datamc_sv_promptpho_uncompressed_vAdjAmp.yaml --workers 8
 python main.py --input-config config/1d_ms_rs_crdata_vs_sig_uncompressed_vAdjAmp.yaml --workers 8
 ```
 
@@ -457,7 +472,6 @@ python main.py --input-config config/1d_ms_rs_crdata_vs_sig_uncompressed_vAdjAmp
 | `--counts` | Counts JSON of an earlier run: replot without the event loop |
 | `--output`, `--format` | Override the config |
 | `--workers` | RDataFrame threads |
-| `--local-eos` | Read `/eos/...` through the FUSE mount instead of XRootD |
 
 ---
 
