@@ -6,7 +6,7 @@ import re
 from collections import namedtuple
 from src.style import StyleManager
 from src.plotter import PlotterDataMC
-from src.input_config import eos_to_xrootd
+from src.input_config import eos_to_xrootd, uproot_open
 
 # ── Bin label tables ──────────────────────────────────────────────────────────
 
@@ -329,11 +329,11 @@ class FitPlotter:
         overlaid as lines on the standard (non --data-mc) canvases."""
         cfg = self._load_config(fit_config_path, mode_override)
         fit_result_path = eos_to_xrootd(fit_result_path)
-        f   = uproot.open(fit_result_path)
+        f   = uproot_open(fit_result_path)
         if signals and data_mc:
             print("[FitPlotter] --signal is not drawn on --data-mc canvases")
         sig_files = [] if data_mc else [
-            (label, uproot.open(eos_to_xrootd(path))) for label, path in (signals or [])
+            (label, uproot_open(eos_to_xrootd(path))) for label, path in (signals or [])
         ]
 
         print(f"[FitPlotter] mode={cfg.mode} | "

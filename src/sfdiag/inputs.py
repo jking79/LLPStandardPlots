@@ -24,7 +24,7 @@ import numpy as np
 import yaml
 
 from src.config import AnalysisConfig, AnalysisMode, ModeConfig, kinematic_cuts, kinematic_pass
-from src.input_config import eos_to_xrootd, load_input_config, unique_files_from_groups
+from src.input_config import eos_to_xrootd, load_input_config, unique_files_from_groups, uproot_open
 from src.loader import DataLoader
 from src.lumi import resolve_run_lumis, detect_years, LumiError
 from src.selections import SelectionManager, is_blinded_selection, _strip_outer_parens
@@ -246,11 +246,11 @@ def scan_file(path, tree_name, is_data, region_cuts, id_branches):
            'id_branches': None, 'weights': {}, 'cutflow': {}}
     open_path = eos_to_xrootd(path)
     try:
-        f = uproot.open(open_path)
+        f = uproot_open(open_path)
     except Exception as e:
         if str(open_path).startswith('root://'):
             raise RuntimeError(
-                f"XRootD read failed for {path}: {e}. Check the XRootD Python bindings, "
+                f"XRootD read failed for {path}: {e}. Check Uproot's native XRootD source and XRootD Python bindings, "
                 "credentials, and EOS availability; no /eos FUSE fallback is used."
             ) from e
         out['error'] = f"cannot open: {e}"

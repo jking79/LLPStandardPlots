@@ -10,12 +10,14 @@ A flexible plotting framework for Long-Lived Particle (LLP) analyses, designed t
 - `numpy`
 - `cmsstyle` (CMS plotting style)
 
-On LPC, run inside the CMSSW environment that provides `xrdfs` and the Python
-XRootD client bindings used by Uproot. Check both in that same environment:
+On LPC, run inside the CMSSW environment that provides `xrdfs` and Python
+XRootD client bindings. Uproot reads `root://` URLs through its native
+`XRootDSource` handler; `fsspec-xrootd` is not required. Check the runtime in
+that same environment:
 
 ```bash
 command -v xrdfs
-python3 -c 'import XRootD; print("XRootD Python bindings available")'
+python3 -c 'import XRootD, uproot; from uproot.source.xrootd import XRootDSource; print("native Uproot XRootD source available")'
 ```
 
 LPC EOS ROOT files are opened over `root://cmseos.fnal.gov//store/...`. Configs may

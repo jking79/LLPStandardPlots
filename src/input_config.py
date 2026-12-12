@@ -122,6 +122,29 @@ def eos_to_xrootd(path):
     return path
 
 
+def uproot_open(path, **options):
+    """Open local files normally and root:// URLs with Uproot's native XRootD source.
+
+    Uproot's default handler routes XRootD URLs through fsspec, which requires
+    the separate fsspec-xrootd plugin. LPC provides the XRootD Python bindings,
+    so select the direct Uproot XRootD source explicitly.
+    """
+    import uproot
+
+    path = str(path)
+    if path.startswith('root://'):
+        try:
+            from uproot.source.xrootd import XRootDSource
+        except ImportError as exc:
+            raise RuntimeError(
+                f"Cannot read {path}: Uproot's native XRootD source is unavailable. "
+                "Use the LPC CMSSW Python environment with XRootD Python bindings; "
+                "fsspec-xrootd is not used."
+            ) from exc
+        options['handler'] = XRootDSource
+    return uproot.open(path, **options)
+
+
 def _expand_xrootd_glob(pattern):
     """Expand a leaf-name wildcard using the LPC XRootD CLI, without FUSE or fsspec."""
     match = _re.match(r'^(root://[^/]+)//(.*)$', pattern)

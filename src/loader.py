@@ -14,7 +14,7 @@ except ImportError:
 from src.selections import SelectionManager
 from src.config import (AnalysisConfig, AnalysisMode, ModeConfig, plane_key,
                         kinematic_cuts, kinematic_pass, describe_kinematic_cuts)
-from src.input_config import eos_to_xrootd
+from src.input_config import eos_to_xrootd, uproot_open
 
 
 
@@ -442,7 +442,7 @@ class DataLoader:
         if self.verbose:
             print(f"Loading {file_path}...  [RSS {self._rss_mb():.0f} MB]")
         try:
-            with uproot.open(open_path) as f:
+            with uproot_open(open_path) as f:
                 if self.tree_name not in f:
                     if str(open_path).startswith('root://'):
                         raise RuntimeError(f"XRootD input {file_path} has no tree {self.tree_name}")
@@ -662,7 +662,7 @@ class DataLoader:
             if str(open_path).startswith('root://'):
                 raise RuntimeError(
                     f"XRootD read failed for {file_path}: {e}. Check that the active "
-                    "Python environment has Uproot's XRootD interface and that EOS is reachable."
+                    "Python environment has Uproot's native XRootD source and that EOS is reachable."
                 ) from e
             print(f"  Error loading {file_path}: {e}")
 
