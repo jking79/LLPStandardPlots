@@ -35,7 +35,6 @@ output: 2d_dataCR_grid_uncompressed_vAdjAmp
 grid:
   master_config:
     - ../LLPCombine/config_master/adjamp/BigGuy_NonCompressed_FullRegions_AnalysisConfig.yaml
-    - /uscms_data/d3/anazario/YOURWORKINGAREA/CMSSW_15_1_0_patch5/src/LLPCombine/config_master/adjamp/BigGuy_NonCompressed_FullRegions_AnalysisConfig.yaml
   style: {line_color: kRed, line_width: 3, line_style: 2, shade: true, shade_color: kGray, shade_alpha: 0.6}
 
 flags:

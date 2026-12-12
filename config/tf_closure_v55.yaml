@@ -23,10 +23,8 @@ legs:
     analysis_type: uncompressed
     analysis_config:
       - ../LLPCombine/config_master/BigGuy_NonCompressed_Validation_AnalysisConfig.yaml
-      - /uscms_data/d3/anazario/YOURWORKINGAREA/CMSSW_15_1_0_patch5/src/LLPCombine/config_master/BigGuy_NonCompressed_Validation_AnalysisConfig.yaml
     fit_config:
       - ../LLPCombine/config_master/BigGuy_NonCompressed_Validation_FitConfig.yaml
-      - /uscms_data/d3/anazario/YOURWORKINGAREA/CMSSW_15_1_0_patch5/src/LLPCombine/config_master/BigGuy_NonCompressed_Validation_FitConfig.yaml
     # Display labels, keyed by CR channel; the order here is the plotting order.
     # summary_label: shorter label for the summary plot (default: label).
     # cr_label / sr_label default to "low S_{xy} (CR)" / "mid S_{xy} (VR)" for SV pairs and
@@ -48,10 +46,8 @@ legs:
     analysis_type: compressed
     analysis_config:
       - ../LLPCombine/config_master/LittleGuy_Compressed_Validation_AnalysisConfig.yaml
-      - /uscms_data/d3/anazario/YOURWORKINGAREA/CMSSW_15_1_0_patch5/src/LLPCombine/config_master/LittleGuy_Compressed_Validation_AnalysisConfig.yaml
     fit_config:
       - ../LLPCombine/config_master/LittleGuy_Compressed_Validation_FitConfig.yaml
-      - /uscms_data/d3/anazario/YOURWORKINGAREA/CMSSW_15_1_0_patch5/src/LLPCombine/config_master/LittleGuy_Compressed_Validation_FitConfig.yaml
     channels:
       SVonly_AnchorCR:    {label: "#geq 1 SV + 0 #gamma"}
       MixPrompt_AnchorCR: {label: "#geq 1 SV + #gamma_{prompt}"}
