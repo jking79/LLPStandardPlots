@@ -1,0 +1,57 @@
+# Selection reference: ../LLPCombine/config_master/adjamp/BigGuy_NonCompressed_FullRegions_AnalysisConfig.yaml
+# WPTS 2.25 production. Separate from the legacy vAdjAmp plotting configuration.
+# Timing flags/counts come from aligned sidecars; v54 background MC is explicitly
+# reclassified from photon arrays using the same production algorithm.
+base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+signal_base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+background_base_dir: /eos/uscms/store/group/lpcsusylep/malazaro/KUCMSSkims/skims_v54/
+data_base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+years: all
+energy: 13+13.6
+analysis_type: uncompressed
+plots:
+- 2d
+format: pdf
+output: 2d_signal_uncompressed_v38_vAdjAmp_latecut2p25
+flags:
+- cut: (passNLepGe1SelectionHighDxySigSR == 1)
+  region_type: sv
+  blind: true
+  label: 'SR: #geq 1 SV_{lep}'
+  name: GeLep
+- cut: (passNHadGe1SelectionHighDxySigSR == 1) & (nblNonpromptPhotons == 0)
+  region_type: sv
+  blind: true
+  label: 'SR: #geq 1 SV_{had}'
+  name: GeHad
+- cut: ((((passNHadGe1SelectionLowDxySigCR == 1)  |  (passNHadGe1SelectionHighDxySigSR == 1))) & ((any((HadronicSV_passHadronicID
+    == 1)  &  (HadronicSV_dxySig >= 450))))) & (passNPhoGe1SelectionLateSignal == 1)
+  region_type: sv
+  blind: true
+  label: 'SR: SV_{had} + #gamma^{late}'
+  name: MixDel
+- cut: (passNSVEq0Selection == 1) & (passNPhoGe1SelectionLateNotBHTightIsoSR == 1)
+  region_type: pho
+  blind: true
+  label: 'SR: 0 SV + #gamma^{late}_{notBH}'
+  name: DelPho
+- cut: (passNSVEq0Selection == 1) & ((lead(rjrNJetsJa) >= 3) & (lead(rjrNJetsJb) >= 2) | (lead(rjrNJetsJa) >= 2) & (lead(rjrNJetsJb)
+    >= 3)) & (nblBHPhotons == 0) & (nblNonpromptPhotons == 0) & (passNPhoEq1SelectionPromptTightIsoSR == 1)
+  region_type: pho
+  blind: true
+  label: 'SR: 0 SV + 1#gamma^{tight iso}'
+  name: Eq1Pho
+- cut: (passNSVEq0Selection == 1) & (nblBHPhotons == 0) & (nblNonpromptPhotons == 0) & (passNPhoEq2SelectionPromptTightIsoSR
+    == 1)
+  region_type: pho
+  blind: true
+  label: 'SR: 0 SV + 2#gamma^{tight iso}'
+  name: Eq2Pho
+signal:
+- gogoGZ_mGl-2500_mN2-1200_mN1-500_ct0p1__SVHPM100_FullMini_v38__fullskim_adjamp.root
+- gogoGZ_mGl-2300_mN2-1600_mN1-500_ct0p5__SVHPM100_FullMini_v38__fullskim_adjamp.root
+late_time:
+  cut: 2.25
+  manifest: ../LLPCombine/late_time_sidecars_cut2p25/sidecar_manifest.json
+  algorithm: ../LLPCombine/macro/late_time_sidecar.py
+  background: recompute

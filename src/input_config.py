@@ -411,6 +411,10 @@ def load_input_config(yaml_path, base_dir=None, xrootd=True):
         raw_fmt = cfg['format']
         overrides['format'] = [raw_fmt] if isinstance(raw_fmt, str) else list(raw_fmt)
 
+    if cfg.get('late_time'):
+        from src.late_time import settings_from_config
+        overrides['late_time'] = settings_from_config(cfg['late_time'], yaml_path)
+
     # Parse flags — each entry may be a plain string or
     # {cut: "...", blind: true, region_type: "sv"|"pho", label: "Region: ...",
     #  cr: "...", cr_label: "...", isr_pt_cut: 500}

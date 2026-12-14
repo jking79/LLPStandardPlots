@@ -605,6 +605,11 @@ def main():
     loader = DataLoader(args.tree, luminosity=args.lumi,
                        analysis_mode=analysis_mode, isr_pt_cut=isr_pt_cut,
                        n_workers=args.workers, verbose=args.verbose)
+    if getattr(args, 'late_time', None):
+        loader.late_time_settings = args.late_time
+        loader.late_time_cut = float(args.late_time['cut'])
+        print(f"Using timing sidecars: late cut {loader.late_time_cut:g}; background mode: "
+              f"{args.late_time.get('background', 'error')}")
     if lumi_info:
         loader.file_luminosities = lumi_info['file_lumis']
     plotter1d = Plotter1D(style)
@@ -646,6 +651,7 @@ def main():
         signal_files, event_flags, custom_cuts, custom_isr_pt_cuts=custom_isr_pt_cuts)
     sig_data_map = assemble_grouped_map(sig_flat_map, signal_groups, loader.combine_data)
     custom_sig_data_map = assemble_grouped_map(custom_sig_flat_map, signal_groups, loader.combine_data)
+    loader.input_category = 'background'
     bg_flat_map, custom_bg_flat_map = loader.load_data_unified(
         all_bg_files, event_flags, custom_cuts, custom_isr_pt_cuts=custom_isr_pt_cuts)
 
@@ -661,6 +667,7 @@ def main():
          data_flag_key, flag_cr_keys) = _plan_data_regions(
             event_flags, custom_cuts, custom_blind_cuts, custom_isr_pt_cuts,
             args.data_flag, flag_crs, flag_isr_pt_cuts)
+        loader.input_category = 'data'
         data_flat_map, custom_data_flat_map = loader.load_data_unified(
             all_data_files, data_event_flags, data_custom_cuts, is_data=True,
             custom_isr_pt_cuts=data_custom_isr_pt_cuts

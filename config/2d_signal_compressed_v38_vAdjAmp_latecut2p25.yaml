@@ -1,0 +1,26 @@
+# Selection reference: ../LLPCombine/config_master/adjamp/LittleGuy_Compressed_FullRegions_AnalysisConfig.yaml
+# WPTS 2.25 production. Separate from the legacy vAdjAmp plotting configuration.
+# Timing flags/counts come from aligned sidecars; v54 background MC is explicitly
+# reclassified from photon arrays using the same production algorithm.
+base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+signal_base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+background_base_dir: /eos/uscms/store/group/lpcsusylep/anazario/LLPSkims/skims_v54
+data_base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+years: all
+energy: 13+13.6
+analysis_type: compressed
+plots:
+- 2d
+format: pdf
+output: 2d_signal_compressed_v38_vAdjAmp_latecut2p25
+flags:
+- cut: (rjrIsr_nSVisObjects > 0) & (lead(rjrPTS) < 200) & (passNSVGe1SelectionHighDxySigSR == 1) & (nBaseLinePhotons
+    == 0)
+  region_type: sv
+signal:
+- gogoGZ_mGl-2300_mN2-2250_mN1-2200_ct0p1__SVHPM100_FullMini_v38__fullskim_adjamp.root
+late_time:
+  cut: 2.25
+  manifest: ../LLPCombine/late_time_sidecars_cut2p25/sidecar_manifest.json
+  algorithm: ../LLPCombine/macro/late_time_sidecar.py
+  background: recompute

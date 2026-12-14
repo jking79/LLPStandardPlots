@@ -28,7 +28,7 @@ import ROOT
 import yaml
 
 from src import tf_closure as tc
-from src.input_config import _expand_globs
+from src.input_config import _expand_globs, eos_to_xrootd
 from src.lumi import ERA_GROUPS, LUMI_FB, RUN_ENERGY, parse_years
 from src.style import StyleManager, parse_energy
 
@@ -67,16 +67,26 @@ def main():
     if isinstance(formats, str):
         formats = [formats]
 
+    timing = None
+    provenance = None
+    if cfg.get('late_time'):
+        from src.late_time import settings_from_config, TimingSidecars
+        timing = TimingSidecars(settings_from_config(cfg['late_time'], cfg_path))
+        provenance = dict(timing.provenance, data_patterns=cfg['data'],
+                          base_dir=eos_to_xrootd(cfg.get('base_dir', '')),
+                          tree=cfg.get('tree', 'kuSkimTree'), years=cfg.get('years', 'all'))
+        print(f'Using timing sidecars: late cut {timing.cut:g}')
+
     if args.counts:
         optional_counts = {leg.name: tc.optional_abcd_count_keys(leg) for leg in legs}
-        counts = tc.load_counts(args.counts, sel, optional=optional_counts)
+        counts = tc.load_counts(args.counts, sel, optional=optional_counts, provenance=provenance)
     else:
         files = _expand_globs(cfg['data'], cfg.get('base_dir'))
         if not files:
             raise SystemExit("no data files matched")
         tc.check_branches(files[0], cfg.get('tree', 'kuSkimTree'), sel)
-        counts = tc.count(files, cfg.get('tree', 'kuSkimTree'), sel, args.workers)
-        tc.save_counts(output / "tf_closure_counts.json", counts, sel, files)
+        counts = tc.count(files, cfg.get('tree', 'kuSkimTree'), sel, args.workers, timing=timing)
+        tc.save_counts(output / "tf_closure_counts.json", counts, sel, files, provenance=provenance)
         print(f"Counts written to {output / 'tf_closure_counts.json'}")
 
     years = parse_years(cfg.get('years', 'all'))

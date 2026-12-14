@@ -1,0 +1,73 @@
+# Selection reference: ../LLPCombine/config_master/adjamp/LittleGuy_Compressed_FullRegions_AnalysisConfig.yaml
+# WPTS 2.25 auxiliary data/MC control distributions; separate from legacy configs.
+base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+signal_base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+background_base_dir: /eos/uscms/store/group/lpcsusylep/malazaro/KUCMSSkims/skims_v54/
+data_base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+years: all
+analysis_type: compressed
+plots:
+- ratio
+format:
+- pdf
+- root
+output: datamc_sv_promptpho_compressed_vAdjAmp_latecut2p25
+flags:
+- cut: PROMPT_PHO_CR_COMPRESSED_GE1
+  region_type: pho
+  name: PromptPho
+- cut: (passNSVGe1SelectionLowDxySigCR == 1) & any((HadronicSV_passHadronicID == 1) & (HadronicSV_mass >= 15)) & (nBaseLinePhotons
+    == 0)
+  region_type: sv
+  name: HadSV
+- cut: (passNSVGe1SelectionLowDxySigCR == 1) & any(((LeptonicSV_passElectronID == 1) | (LeptonicSV_passMuonID == 1))
+    & (LeptonicSV_mass >= 10)) & (nBaseLinePhotons == 0)
+  region_type: sv
+  name: LepSV
+sf_fit:
+  channels:
+  - PromptPho:isr_risr
+  - HadSV:isr_risr
+  - LepSV:isr_risr
+  per_era:
+  - QCD multijets
+  per_region: true
+  replot: true
+signal:
+- gogoGZ_mGl-2500_mN2-1200_mN1-500_ct0p1__SVHPM100_FullMini_v38__fullskim_adjamp.root
+background:
+- name: QCD multijets
+  files:
+  - QCD_HT*_RunIISummer20UL18__SVIPM100_v34__rjrskim.root
+  - QCD-4Jets_HT-*_Run3Summer23BPix__SVIPM100_v34__rjrskim.root
+- name: W+jets
+  files:
+  - WJetsToLNu_HT-*_RunIISummer20UL18__SVIPM100_v34__rjrskim.root
+  - WtoLNu-4Jets_MLNu-*_Rn3Sm23__SVHPM100_v34__rjrskim.root
+- name: Z+jets
+  files:
+  - ZJetsToNuNu_HT-*_RunIISummer20UL18__SVIPM100_v34__rjrskim.root
+  - Zto2Nu-4Jets_HT-*_Run3Summer23__SVIPM100_v34__rjrskim.root
+- name: t#bar{t}+jets
+  files:
+  - TTJets_RunIISummer20UL18__SVIPM100_v34__rjrskim.root
+- name: '#gamma+jets'
+  files:
+  - GJets_HT-*_RunIISummer20UL18__SVHPM100_v2_v34__rjrskim.root
+  - GJ-4Jets_HT-*_Run3Summer23__SVHPM100_v34__rjrskim.root
+data:
+- name: Run 2+3
+  combine: true
+  files:
+  - MET_Run201[678]*__fullskim_adjamp*.root
+  - JetMET_Run2022*__fullskim_adjamp*.root
+  - PixSeedFix_JetMET[01]_Run2023*__fullskim_adjamp*.root
+  - JetMET[01]_Run2024*__fullskim_adjamp*.root
+  - JetMET[01]_Run2025*__rjrskim.root
+  - kucmsntuple_JetMET_R25_*__rjrskim.root
+  - JetMET[01]_Run2026*__fullskim_adjamp*.root
+late_time:
+  cut: 2.25
+  manifest: ../LLPCombine/late_time_sidecars_cut2p25/sidecar_manifest.json
+  algorithm: ../LLPCombine/macro/late_time_sidecar.py
+  background: recompute

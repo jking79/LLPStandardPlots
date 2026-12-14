@@ -422,7 +422,7 @@ def check_branches(first_file, tree_name, sel):
         raise KeyError(f"branches missing from {first_file}:\n  " + "\n  ".join(lines))
 
 
-def count(files, tree_name, sel, workers=1):
+def count(files, tree_name, sel, workers=1, timing=None):
     """One RDataFrame event loop: {leg: {key: data events passing}}."""
     files = [eos_to_xrootd(path) for path in files]
     if workers and workers > 1:
@@ -430,7 +430,12 @@ def count(files, tree_name, sel, workers=1):
     vec = ROOT.std.vector('string')()
     for f in files:
         vec.push_back(str(f))
-    df = ROOT.RDataFrame(tree_name, vec)
+    if timing:
+        df, keepalive = timing.rdf(files, tree_name)
+        if df is None:
+            return {leg: {key: 0 for key in cuts} for leg, cuts in sel.items()}
+    else:
+        df = ROOT.RDataFrame(tree_name, vec)
     handles = {leg: {k: df.Filter(c).Count() for k, c in cuts.items()} for leg, cuts in sel.items()}
     flat = [h for cuts in handles.values() for h in cuts.values()]
     print(f"Counting {len(flat)} selections over {len(files)} data files "
@@ -439,16 +444,21 @@ def count(files, tree_name, sel, workers=1):
     return {leg: {k: int(h.GetValue()) for k, h in cuts.items()} for leg, cuts in handles.items()}
 
 
-def save_counts(path, counts, sel, files):
+def save_counts(path, counts, sel, files, provenance=None):
     with open(path, 'w') as f:
         json.dump({'schema_version': 2, 'counts': counts, 'cuts': sel,
-                   'n_files': len(files)}, f, indent=1)
+                   'n_files': len(files), 'provenance': provenance}, f, indent=1)
 
 
-def load_counts(path, sel, optional=None):
+def load_counts(path, sel, optional=None, provenance=None):
     optional = optional or {}
     with open(path) as f:
         stored = json.load(f)
+    if provenance is not None:
+        matching_cuts = all(stored.get('cuts', {}).get(leg, {}).get(key) == cut
+                            for leg, cuts in sel.items() for key, cut in cuts.items())
+        if stored.get('provenance') != provenance or not matching_cuts:
+            raise ValueError(f'{path}: counts do not match timing sidecars/current selections; rerun without --counts')
     for leg, cuts in sel.items():
         old = stored['cuts'].get(leg, {})
         have = stored['counts'].get(leg, {})

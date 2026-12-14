@@ -49,6 +49,9 @@ class DataLoader:
         # Per-file MC luminosity (fb^-1) for split Run 2 / Run 3 normalization;
         # files not listed use self.luminosity.
         self.file_luminosities = {}
+        self.late_time_settings = None
+        self.input_category = 'signal'
+        self.late_time_cut = 2.5
         self.analysis_mode = analysis_mode
         self.isr_pt_cut = isr_pt_cut
         self.n_workers = max(1, int(n_workers))
@@ -330,9 +333,10 @@ class DataLoader:
             if chunk['SV_nHadronic'][idx] != 0 or chunk['SV_nLeptonic'][idx] != 0:
                 continue
             _, times, iso, _, _ = values
-            mask[idx] = np.all(np.isfinite(times)) and np.all(np.isfinite(iso)) and (
-                np.all(np.abs(times) < 2.5) and np.all(iso < 0.96)
-            )
+            prompt = (np.all((times >= -2.5) & (times < self.late_time_cut))
+                      if self.late_time_settings else np.all(np.abs(times) < 2.5))
+            mask[idx] = (np.all(np.isfinite(times)) and np.all(np.isfinite(iso))
+                         and prompt and np.all(iso < 0.96))
         return mask
 
     def _prompt_photon_cr_uncompressed_ge1(self, chunk, n_events):
@@ -350,7 +354,8 @@ class DataLoader:
                 np.all(np.isfinite(pts)) and np.all(np.isfinite(etas))
             ):
                 continue
-            if not np.all(np.abs(times) < 2.5):
+            if not (np.all((times >= -2.5) & (times < self.late_time_cut))
+                    if self.late_time_settings else np.all(np.abs(times) < 2.5)):
                 continue
             if not np.all(np.abs(etas) < 1.479):
                 continue
@@ -452,6 +457,20 @@ class DataLoader:
                 tree = f[self.tree_name]
                 n_entries = tree.num_entries
                 tree_keys = set(tree.keys())
+                if self.late_time_settings:
+                    required = set(self._branches_for_custom_cuts(custom_cuts))
+                    for flag in event_flags:
+                        required.update(f.strip() for part in flag.split('|') for f in part.split('+'))
+                    for cut in custom_cuts:
+                        required.update(self._missing_named_cut_branches(cut, tree_keys))
+                    required.update(self.selection_manager.flags + self.selection_manager.inverted_flags)
+                    required.update(['evtFillWgt', 'selCMet', 'rjrPTS'])
+                    if self.analysis_mode == AnalysisMode.COMPRESSED:
+                        required.add('rjrIsr_nSVisObjects')
+                    missing = required - tree_keys
+                    if missing or not any(t in tree_keys for t in self.selection_manager.hlt_triggers):
+                        raise ValueError(f'Missing required plotting-selection branches in {file_path}: '
+                                         f'{sorted(missing)} (at least one MET trigger is required)')
                 available_branches = [b for b in branches if b in tree_keys]
                 # Warn once if requested photon branches are missing from this tree
                 _pho_requested = {'baseLinePhoton_beamHaloCNNScore', 'baseLinePhoton_WTimeSig',
@@ -527,11 +546,27 @@ class DataLoader:
                 custom_stored_events = [0] * len(custom_cuts)
                 chunk_count  = 0
 
-                for chunk in tree.iterate(available_branches, cut=cut_expr,
-                                          library='np', step_size=CHUNK_SIZE):
+                timing = None
+                if self.late_time_settings:
+                    from src.late_time import TimingSidecars
+                    timing = TimingSidecars(self.late_time_settings, self.input_category)
+                    chunks = timing.iter_chunks(tree, available_branches, open_path, CHUNK_SIZE)
+                else:
+                    chunks = tree.iterate(available_branches, cut=cut_expr,
+                                          library='np', step_size=CHUNK_SIZE)
+                for chunk in chunks:
                     n_events = len(chunk['evtFillWgt'])
                     total_loaded += n_events
                     base_mask = np.ones(n_events, dtype=bool)
+                    if timing:
+                        # Raw ranges are needed for friend alignment. Apply the baseline here,
+                        # after substituting timing fields, rather than prefiltering entry indices.
+                        base_mask &= chunk['selCMet'] > AnalysisConfig.MET_CUT
+                        base_mask &= chunk['evtFillWgt'] < AnalysisConfig.EVT_WGT_CUT
+                        if available_triggers:
+                            base_mask &= np.logical_or.reduce([chunk[t] == 1 for t in available_triggers])
+                        if self.analysis_mode == AnalysisMode.COMPRESSED:
+                            base_mask &= chunk['rjrIsr_nSVisObjects'] > 0
 
                     for flag in self.selection_manager.flags:
                         if flag in chunk:
@@ -540,6 +575,14 @@ class DataLoader:
                         if flag in chunk:
                             base_mask &= (chunk[flag] == 0)
                     total_base += int(np.sum(base_mask))
+                    if timing:
+                        # Preserve raw indices until substitution, then trim once before
+                        # the expensive per-object custom selections.
+                        chunk = {name: values[base_mask] for name, values in chunk.items()}
+                        n_events = int(np.count_nonzero(base_mask))
+                        base_mask = np.ones(n_events, dtype=bool)
+                        if not n_events:
+                            continue
 
                     # Process event flags ('|' = OR, '+' = AND)
                     for fs_flag in event_flags:
@@ -586,6 +629,8 @@ class DataLoader:
                                     custom_cut, cut_variables)
                             combined_mask = base_mask & custom_mask
                         except Exception as e:
+                            if self.late_time_settings:
+                                raise ValueError(f"Failed to evaluate timing-aware cut '{custom_cut}': {e}") from e
                             print(f"  Warning: Failed to evaluate custom cut '{custom_cut}': {e}")
                             continue
 
@@ -659,6 +704,8 @@ class DataLoader:
                         custom_result[region] = file_data
 
         except Exception as e:
+            if self.late_time_settings:
+                raise RuntimeError(f"Timing-aware input failed for {file_path}: {e}") from e
             if str(open_path).startswith('root://'):
                 raise RuntimeError(
                     f"XRootD read failed for {file_path}: {e}. Check that the active "
@@ -989,6 +1036,11 @@ class DataLoader:
             return self._finalize_and_result(
                 scalar_masks, object_masks, variables, reduce_objects,
                 selection_object_masks=selection_object_masks)
+
+        if normalized.strip().startswith('!'):
+            inner = self._parse_cut_expr(normalized.strip()[1:], variables, reduce_objects=True)
+            return _CutEvalResult('scalar', ~self._result_to_event_mask(
+                inner, self._event_count_from_variables(variables)))
 
         # Single condition
         return self._evaluate_single_condition(cut_string.strip(), variables)
