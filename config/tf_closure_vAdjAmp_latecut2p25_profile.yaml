@@ -12,7 +12,9 @@ legs:
 - name: uncompressed
   analysis_type: uncompressed
   mask_name: all_validation
-  masked_fit_result: ../LLPCombine/datacards_BigGuy_NonCompressed_Validation_vAdjAmp_AllYears_latecut2p25/gogoGZ_2300_1300_1000_10/fitDiagnostics_masked_all_validation.root
+  # Verified robust-Hesse result: strategy 2, tolerance 0.01, 10000 draws, seed 12345.
+  masked_fit_result: ../LLPCombine/datacards_BigGuy_NonCompressed_Validation_vAdjAmp_AllYears_latecut2p25/gogoGZ_2300_1300_1000_10/band_stability_all_validation/toys_10000/seed_12345/fitDiagnostics_masked_all_validation_bands_t10000_s12345.root
+  masked_fit_datacard: ../LLPCombine/datacards_BigGuy_NonCompressed_Validation_vAdjAmp_AllYears_latecut2p25/gogoGZ_2300_1300_1000_10/gogoGZ_2300_1300_1000_10.txt
   simultaneous_fit_result: ../LLPCombine/datacards_BigGuy_NonCompressed_Validation_vAdjAmp_AllYears_latecut2p25/gogoGZ_2300_1300_1000_10/fitDiagnostics_yield.root
   analysis_config:
   - ../LLPCombine/config_master/adjamp/BigGuy_NonCompressed_Validation_AnalysisConfig.yaml

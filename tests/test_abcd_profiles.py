@@ -54,6 +54,18 @@ class ProfileTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'mask'):
             self.read()
 
+    def test_nested_robust_fit_can_use_explicit_card_without_relaxing_hash_check(self):
+        nested=self.base/'band_stability_all_validation/toys_10000/seed_12345'
+        nested.mkdir(parents=True)
+        self.leg.masked_fit_result=nested/'fitDiagnostics_masked_all_validation_bands_t10000_s12345.root'
+        with self.assertRaisesRegex(ValueError,'masked_fit_datacard'):
+            self.read()
+        self.leg.masked_fit_datacard=self.card
+        self.assertEqual(self.read()['target']['error_lo'],3.)
+        self.card.write_text('different card')
+        with self.assertRaisesRegex(ValueError,'provenance'):
+            self.read()
+
     def test_target_data_use_or_unmasked_target_is_rejected(self):
         self.doc['target_observations_used']=True
         with self.assertRaisesRegex(ValueError,'excluding target'):

@@ -61,3 +61,18 @@ upper errors. The legend and text table identify the profile construction.
 Existing YAMLs without the optional field retain the covariance-error display.
 The shape-transfer held-out plots and direct-count kappa tests are unaffected;
 the profile step adds no source-template counting uncertainty to their model.
+
+## Verified BigGuy robust-Hesse input
+
+The all-validation profile config now reads BigGuy's verified
+`band_stability_all_validation/toys_10000/seed_12345/fitDiagnostics_masked_all_validation_bands_t10000_s12345.root`.
+This run used strategy 2, tolerance 0.01 and robust Hesse. Its card/workspace
+hashes match the current representative point. The 16 non-ABCD held-out bands
+use this result's covariance-derived errors; the four ABCD bands continue to
+use `abcd_profile_intervals_all_validation.json`.
+
+Because this diagnostic ROOT file lives below the point directory, the leg
+sets `masked_fit_datacard` explicitly. The reader still checks its SHA256 against
+the profile JSON. Without that field, the existing adjacent-card lookup is
+retained. All paths are repository-relative and work on LPC and locally.
+The LittleGuy and focused ABCD fit paths are unchanged.

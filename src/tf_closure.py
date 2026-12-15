@@ -138,6 +138,7 @@ class Leg:
     masked_products: tuple = ('heldout_yields', 'delayed_photon_abcd')
     abcd_profile_intervals: Path = None
     abcd_profile_channels: tuple = ()
+    masked_fit_datacard: Path = None
 
     @property
     def vars(self):
@@ -283,6 +284,7 @@ def load_leg(spec, base_dirs):
         masked_products=masked_products,
         abcd_profile_intervals=optional_path('abcd_profile_intervals'),
         abcd_profile_channels=tuple(spec.get('abcd_profile_channels', ())),
+        masked_fit_datacard=optional_path('masked_fit_datacard'),
     )
 
 
@@ -1070,9 +1072,11 @@ def read_abcd_profile_intervals(leg, bins):
     request = doc.get('request', {})
     if request.get('mask') != leg.mask_name:
         raise ValueError('ABCD interval mask does not match the configured masked fit')
-    cards = list(Path(leg.masked_fit_result).parent.glob('*.txt'))
+    explicit_card = getattr(leg, 'masked_fit_datacard', None)
+    cards = [Path(explicit_card)] if explicit_card else list(Path(leg.masked_fit_result).parent.glob('*.txt'))
     if len(cards) != 1:
-        raise ValueError('ABCD interval verification needs the matching datacard beside the masked ROOT file')
+        raise ValueError('ABCD interval verification needs one matching datacard beside the masked ROOT file '
+                         'or an explicit masked_fit_datacard path')
     digest = hashlib.sha256(cards[0].read_bytes()).hexdigest()
     if request.get('provenance', {}).get('card_sha256') != digest:
         raise ValueError('ABCD interval provenance is stale or belongs to a different card')
