@@ -410,8 +410,8 @@ def parse_arguments():
     ], help='List of Final State Flags or custom cut strings to process')
     
     # Plot Types
-    parser.add_argument('--plots', nargs='+', choices=['1d', '2d', 'ratio', 'unrolled', 'cr_sig', 'all'], default=['all'],
-                       help='Types of plots to generate')
+    parser.add_argument('--plots', nargs='+', choices=['1d', '2d', 'ratio', 'unrolled', 'cr_sig', 'all'], default=None,
+                       help='Types of plots to generate (overrides YAML; default: YAML plots, otherwise all)')
     
     # 1D Options
     parser.add_argument('--vars', nargs='+', default=None,
@@ -491,6 +491,10 @@ def main():
             bg_groups = config['bg_groups']
         if not args.data:
             data_groups = config['data_groups']
+
+    # None distinguishes an omitted option from an explicit --plots all.
+    if args.plots is None:
+        args.plots = ['all']
 
     if not args.signal and not args.input_config:
         print("Error: --signal is required when not using --input-config.")

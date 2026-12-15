@@ -52,7 +52,7 @@ the EOS FUSE mount. The `--local-eos` option is not supported.
 | `--tree` | ROOT tree name | No | `kuSkimTree` |
 | `--flags` | Selection flags (`passN...`) or custom cut strings | No | `passN{Had,Lep}Ge1SelectionHighDxySigSR` |
 | `--labels` | Custom display labels for custom cut regions (1:1 with non-flag entries in `--flags`) | No | — |
-| `--plots` | Plot types: `1d`, `2d`, `ratio`, `unrolled`, `cr_sig`, `all` | No | `all` |
+| `--plots` | Plot types: `1d`, `2d`, `ratio`, `unrolled`, `cr_sig`, `all`; explicit CLI values override YAML | No | YAML `plots`, otherwise `all` |
 | `--vars` | Variables to plot in 1D/CR-vs-SR mode (must be in `src/config.py`) | No | Mode-dependent |
 | `--analysis-type` | Analysis type: `uncompressed` or `compressed` | No | `uncompressed` |
 | `--isr-pt-cut` | p_T(ISR) baseline cut in GeV, applied N-1 (compressed mode only) | No | `300` |

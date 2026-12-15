@@ -89,7 +89,7 @@ _PARSER_DEFAULTS = {
     'output': 'standard_plots.root',
     'tree': 'kuSkimTree',
     'flags': ['passNHadGe1SelectionHighDxySigSR', 'passNLepGe1SelectionHighDxySigSR'],
-    'plots': ['all'],
+    'plots': None,
     'analysis_type': 'uncompressed',
     'normalize': False,
     'yields': None,
