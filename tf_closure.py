@@ -15,6 +15,9 @@ cut strings (one RDataFrame event loop) and draws, per leg:
   <output>/tf_closure_canvases.root          every canvas, one directory per leg
   <output>/tf_closure_counts.json            the counts: replot with --counts, no event loop
 
+Optional per-leg abcd_profile_intervals JSONs replace ABCD Gaussian RMS bands
+with asymmetric masked-likelihood intervals. See docs/abcd_profile_intervals.md.
+
 Usage (cmslpc):
   python tf_closure.py --config config/tf_closure_v55.yaml --workers 8
   # restyle only, from the stored counts:

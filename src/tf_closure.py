@@ -27,6 +27,7 @@ Outputs, per leg:
     (SR_i / CR_i) / (SR_anchor / CR_anchor).
 """
 import ctypes
+import hashlib
 import json
 import math
 import re
@@ -135,6 +136,8 @@ class Leg:
     simultaneous_fit_result: Path = None
     mask_name: str = 'all_validation'
     masked_products: tuple = ('heldout_yields', 'delayed_photon_abcd')
+    abcd_profile_intervals: Path = None
+    abcd_profile_channels: tuple = ()
 
     @property
     def vars(self):
@@ -278,6 +281,8 @@ def load_leg(spec, base_dirs):
         simultaneous_fit_result=optional_path('simultaneous_fit_result'),
         mask_name=spec.get('mask_name', 'all_validation'),
         masked_products=masked_products,
+        abcd_profile_intervals=optional_path('abcd_profile_intervals'),
+        abcd_profile_channels=tuple(spec.get('abcd_profile_channels', ())),
     )
 
 
@@ -1051,6 +1056,75 @@ def read_fit_predictions(path, bins, components=()):
     return out
 
 
+def read_abcd_profile_intervals(leg, bins):
+    """Load optional asymmetric intervals bound to this masked card and mask."""
+    if not leg.abcd_profile_intervals:
+        return {}
+    doc = json.loads(Path(leg.abcd_profile_intervals).read_text())
+    if doc.get('schema') != 'llpcombine-masked-abcd-profile-v1' or doc.get('status') != 'ok':
+        raise ValueError('Invalid or incomplete ABCD profile interval file')
+    if doc.get('method') != 'profile_likelihood' or doc.get('target_observations_used') is not False:
+        raise ValueError('ABCD intervals must be profile likelihoods excluding target observations')
+    if doc.get('signal_strength') != 0:
+        raise ValueError('ABCD closure profiles must be background-only (r=0)')
+    request = doc.get('request', {})
+    if request.get('mask') != leg.mask_name:
+        raise ValueError('ABCD interval mask does not match the configured masked fit')
+    cards = list(Path(leg.masked_fit_result).parent.glob('*.txt'))
+    if len(cards) != 1:
+        raise ValueError('ABCD interval verification needs the matching datacard beside the masked ROOT file')
+    digest = hashlib.sha256(cards[0].read_bytes()).hexdigest()
+    if request.get('provenance', {}).get('card_sha256') != digest:
+        raise ValueError('ABCD interval provenance is stale or belongs to a different card')
+    available_bins = {bin_.name for fit in leg.abcd for bin_ in fit.target_bins}
+    selected = set(leg.abcd_profile_channels) if leg.abcd_profile_channels else available_bins
+    if not selected.issubset(available_bins):
+        raise ValueError('abcd_profile_channels contains an unknown ABCD target')
+    masked = set(request.get('masked_channels', []))
+    if not available_bins.issubset(masked):
+        raise ValueError('ABCD interval likelihood did not hold out every ABCD target')
+    intervals = doc.get('intervals', {})
+    out = {}
+    for bin_ in bins:
+        if bin_.name not in selected:
+            continue
+        item = intervals.get(bin_.name)
+        if not item or item.get('status') != 'ok':
+            raise ValueError(f'Missing valid profile interval for {bin_.name}')
+        values = [item.get(key) for key in ['prediction', 'lower', 'upper', 'error_lo', 'error_hi']]
+        if any(not isinstance(x, (int, float)) or not math.isfinite(x) for x in values):
+            raise ValueError(f'Nonfinite ABCD interval: {bin_.name}')
+        pred, low, high, elo, ehi = values
+        if not 0 <= low <= pred <= high or elo < 0 or ehi < 0:
+            raise ValueError(f'Invalid ABCD interval ordering: {bin_.name}')
+        if not math.isclose(pred-low, elo, rel_tol=1e-6, abs_tol=1e-8) or not math.isclose(
+                high-pred, ehi, rel_tol=1e-6, abs_tol=1e-8):
+            raise ValueError(f'Inconsistent asymmetric errors: {bin_.name}')
+        cl = item.get('confidence_level', 0)
+        if not isinstance(cl, (int, float)) or not 0 < cl < 1 or not math.isclose(
+                cl, request.get('confidence_level', 0), rel_tol=1e-8):
+            raise ValueError(f'Invalid confidence level for {bin_.name}')
+        cutoff = item.get('delta_nll_cutoff', 0)
+        endpoints = item.get('conditional_endpoints', {})
+        if cutoff <= 0 or any(not math.isclose(endpoints.get(side, {}).get('delta_nll', -1),
+                cutoff, rel_tol=1e-5, abs_tol=1e-6) for side in ['lower', 'upper']):
+            raise ValueError(f'Profile endpoint checks failed for {bin_.name}')
+        out[bin_.name] = item
+    return out
+
+
+def apply_abcd_profile(prediction, interval):
+    if not math.isclose(prediction['prediction'], interval['prediction'], rel_tol=1e-4, abs_tol=1e-6):
+        raise ValueError('Profile maximum does not match the masked-fit central prediction')
+    return dict(prediction, prediction=interval['prediction'],
+                error_lo=interval['error_lo'], error_hi=interval['error_hi'],
+                interval_method='profile_likelihood', confidence_level=interval['confidence_level'])
+
+
+def prediction_errors(row):
+    return row.get('error_lo', row.get('error', 0.)), row.get('error_hi', row.get('error', 0.))
+
+
 def calculate_kappa(pair, counts):
     """Anchor-normalized VR/CR transfer ratios and their shared-anchor covariance."""
     a_cr = counts[pair.cr_bins[0].name]
@@ -1189,10 +1263,11 @@ def _draw_yield_comparison(drawer, name, title, rows, groups, outpath, ylabel="O
     n = len(rows)
     if not n:
         return
+    uses_profiles = any(row.get('interval_method') == 'profile_likelihood' for row in rows)
     topmax = max([1.0] + [r['observed'] + poisson_interval(r['observed'])[1] - r['observed']
                           for r in rows])
-    topmax = max(topmax, max([r['prediction'] + r['error']
-                              for r in rows if r.get('prediction') is not None] or [0.0])) * 1.45
+    topmax = max(topmax, max([r['prediction'] + prediction_errors(r)[1]
+                              for r in rows if r.get('prediction') is not None] or [0.0])) * (1.7 if uses_profiles else 1.45)
     canvas = drawer.keep(ROOT.TCanvas(f"c_{name}", "", 1450, 850))
     top = drawer.keep(ROOT.TPad(f"top_{name}", "", 0, 0.31, 1, 1))
     bot = drawer.keep(ROOT.TPad(f"bot_{name}", "", 0, 0, 1, 0.31))
@@ -1215,10 +1290,10 @@ def _draw_yield_comparison(drawer, name, title, rows, groups, outpath, ylabel="O
     frame.GetYaxis().SetTitleSize(0.05)
     frame.Draw("AXIS")
     drawer.group_decorations(top, frame, groups, 0, topmax, False,
-                             label_y_frac=0.94, text_size=0.035)
+                             label_y_frac=0.80 if uses_profiles else 0.94, text_size=0.035)
 
     xdata, ydata, dlo, dhi = [], [], [], []
-    xpred, ypred, perr = [], [], []
+    xpred, ypred, perr_lo, perr_hi = [], [], [], []
     xsim, ysim, serr = [], [], []
     components = OrderedDict()
     for i, row in enumerate(rows):
@@ -1227,7 +1302,8 @@ def _draw_yield_comparison(drawer, name, title, rows, groups, outpath, ylabel="O
         lo, hi = poisson_interval(count)
         xdata.append(x); ydata.append(count); dlo.append(count - lo); dhi.append(hi - count)
         if row.get('prediction') is not None:
-            xpred.append(x); ypred.append(row['prediction']); perr.append(row['error'])
+            elo, ehi = prediction_errors(row)
+            xpred.append(x); ypred.append(row['prediction']); perr_lo.append(elo); perr_hi.append(ehi)
         if row.get('simultaneous') is not None:
             xsim.append(x); ysim.append(row['simultaneous']); serr.append(row.get('simultaneous_error', 0.0))
         for label, value in row.get('components', {}).items():
@@ -1239,7 +1315,7 @@ def _draw_yield_comparison(drawer, name, title, rows, groups, outpath, ylabel="O
         # collapse to a line in ROOT and hide the prediction band.
         half_bin = 0.34
         prediction_graph = drawer.graph(xpred, ypred, [half_bin] * len(xpred), [half_bin] * len(xpred),
-                                        perr, perr, 25, ROOT.kAzure + 2, 1.1)
+                                        perr_lo, perr_hi, 25, ROOT.kAzure + 2, 1.1)
         prediction_graph.SetFillColorAlpha(ROOT.kAzure - 9, 0.34)
         prediction_graph.SetFillStyle(1001)
         prediction_graph.Draw("E2 SAME")
@@ -1271,7 +1347,15 @@ def _draw_yield_comparison(drawer, name, title, rows, groups, outpath, ylabel="O
     legend.SetNColumns(2)
     legend.AddEntry(data_graph, "Observed", "pe")
     if prediction_graph:
-        legend.AddEntry(prediction_graph, "Masked-fit background", "fpe")
+        predicted = [row for row in rows if row.get('prediction') is not None]
+        profiled = [row for row in predicted if row.get('interval_method') == 'profile_likelihood']
+        if len(profiled) == len(predicted):
+            label = f"Masked BG ({100*profiled[0]['confidence_level']:.0f}% profile)"
+        elif profiled:
+            label = 'Masked BG (mixed intervals)'
+        else:
+            label = 'Masked-fit background'
+        legend.AddEntry(prediction_graph, label, "fpe")
     if simultaneous_graph:
         legend.AddEntry(simultaneous_graph, "Simultaneous-fit diagnostic", "pe")
     for label, graph in component_graphs.items():
@@ -1301,9 +1385,10 @@ def _draw_yield_comparison(drawer, name, title, rows, groups, outpath, ylabel="O
     one.SetLineStyle(2)
     one.Draw()
     if xpred:
-        rel = [e / p if p > 0 else 0.0 for p, e in zip(ypred, perr)]
+        rel_lo = [e / p if p > 0 else 0.0 for p, e in zip(ypred, perr_lo)]
+        rel_hi = [e / p if p > 0 else 0.0 for p, e in zip(ypred, perr_hi)]
         fit_band = drawer.graph(xpred, [1.0] * len(xpred), [half_bin] * len(xpred),
-                                [half_bin] * len(xpred), rel, rel, 0, ROOT.kAzure + 2, 1.0)
+                                [half_bin] * len(xpred), rel_lo, rel_hi, 0, ROOT.kAzure + 2, 1.0)
         fit_band.SetFillColorAlpha(ROOT.kAzure - 9, 0.34)
         fit_band.SetFillStyle(1001)
         fit_band.Draw("E2 SAME")
@@ -1397,6 +1482,9 @@ def make_abcd_closure(leg, counts, drawer, outdir):
         component_names = ['bkg'] + fit.target_processes
         predictions = read_fit_predictions(leg.masked_fit_result, fit.target_bins,
                                            components=component_names)
+        profiles = read_abcd_profile_intervals(leg, fit.target_bins)
+        for channel, interval in profiles.items():
+            predictions[channel] = apply_abcd_profile(predictions[channel], interval)
         controls = []
         if fit.beam_halo_channel and fit.beam_halo_bins:
             controls.append((fit.beam_halo_channel, fit.beam_halo_bins))
@@ -1411,6 +1499,8 @@ def make_abcd_closure(leg, counts, drawer, outdir):
             f"# target: {fit.target}; masked fit: {leg.masked_fit_result}",
             "# Target total is compared with observed counts; components are shown separately.", "",
         ]
+        if profiles:
+            table.insert(3, f'# Asymmetric profile intervals: {leg.abcd_profile_intervals}; target data excluded.')
         for target_bin in fit.target_bins:
             suffix = _abcd_bin_index(target_bin)
             start = len(rows)
@@ -1441,13 +1531,22 @@ def make_abcd_closure(leg, counts, drawer, outdir):
                 'observed': counts[target_bin.name],
                 'prediction': fit_values['prediction'],
                 'error': fit_values['error'],
+                'error_lo': fit_values.get('error_lo', fit_values['error']),
+                'error_hi': fit_values.get('error_hi', fit_values['error']),
+                'interval_method': fit_values.get('interval_method', 'covariance'),
+                'confidence_level': fit_values.get('confidence_level'),
                 'components': components,
             })
             groups.append((_bin_display_label(target_bin, leg), list(range(start, len(rows)))))
             obs = counts[target_bin.name]
             ratio = obs / fit_values['prediction'] if fit_values['prediction'] > 0 else float('nan')
+            if fit_values.get('interval_method') == 'profile_likelihood':
+                err = (f"-{fit_values['error_lo']:.6g} +{fit_values['error_hi']:.6g} "
+                       f"({100*fit_values['confidence_level']:.3g}% profile)")
+            else:
+                err = f"+/- {fit_values['error']:.6g} (covariance)"
             table.append(f"{target_bin.name}: observed={obs}, total={fit_values['prediction']:.6g} "
-                         f"+/- {fit_values['error']:.6g}, bkg(BH)={components['Beam-halo transfer (bkg)']:.6g}, "
+                         f"{err}, bkg(BH)={components['Beam-halo transfer (bkg)']:.6g}, "
                          f"bkgprompt={components['Prompt ABCD (bkgprompt)']:.6g}, data/pred={ratio:.6g}")
             for channel, _ in controls:
                 control_bin = control_maps[channel][suffix]
