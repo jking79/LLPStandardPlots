@@ -72,6 +72,14 @@ def main():
 
     timing = None
     provenance = None
+    if cfg.get('stored_timing'):
+        if cfg.get('late_time'):
+            raise ValueError('stored_timing and late_time cannot be used together')
+        stored = cfg['stored_timing']
+        provenance = dict(stored_timing=stored, data_patterns=cfg['data'],
+                          base_dir=eos_to_xrootd(cfg.get('base_dir', '')),
+                          tree=cfg.get('tree', 'kuSkimTree'), years=cfg.get('years', 'all'))
+        print(f"Using stored skim flags (nominal WPTS {stored['nominal_late_time_cut']:g})")
     if cfg.get('late_time'):
         from src.late_time import settings_from_config, TimingSidecars
         timing = TimingSidecars(settings_from_config(cfg['late_time'], cfg_path))

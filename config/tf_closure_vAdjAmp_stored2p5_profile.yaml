@@ -1,0 +1,83 @@
+# Stored skim flags, nominal WPTS 2.5. No timing sidecar is applied.
+# Opt-in asymmetric profile intervals for total masked ABCD predictions.
+# Produce the JSONs with runMaskedFitDiagnostics.py --profile-abcd-only first.
+base_dir: /eos/uscms/store/user/lpcsusylep/malazaro/KUCMSSkims/skims_vAdjAmp/
+tree: kuSkimTree
+years: all
+energy: 13+13.6
+format:
+- pdf
+- png
+output: tf_closure_vAdjAmp_stored2p5_profile
+legs:
+- name: uncompressed
+  analysis_type: uncompressed
+  mask_name: all_validation
+  masked_fit_result: ../LLPCombine/datacards_BigGuy_NonCompressed_Validation_vAdjAmp_AllYears_stored2p5/gogoGZ_2300_1300_1000_10/fitDiagnostics_masked_all_validation.root
+  masked_fit_datacard: ../LLPCombine/datacards_BigGuy_NonCompressed_Validation_vAdjAmp_AllYears_stored2p5/gogoGZ_2300_1300_1000_10/gogoGZ_2300_1300_1000_10.txt
+  simultaneous_fit_result: ../LLPCombine/datacards_BigGuy_NonCompressed_Validation_vAdjAmp_AllYears_stored2p5/gogoGZ_2300_1300_1000_10/fitDiagnostics_yield.root
+  analysis_config:
+  - ../LLPCombine/config_master/adjamp/BigGuy_NonCompressed_Validation_AnalysisConfig.yaml
+  fit_config:
+  - ../LLPCombine/config_master/adjamp/BigGuy_NonCompressed_Validation_FitConfig.yaml
+  channels:
+    Ch3CRGeHad1:
+      label: '#geq 1 SV_{had}'
+    Ch1CRGeLep1:
+      label: '#geq 1 SV_{lep}'
+    Ch13CRgeq1SVLowDxygeq1PhoNotBHLate:
+      label: '#geq 1 SV_{had} + #gamma_{delayed}'
+      summary_label: SV_{had}+#gamma_{del}
+    Ch9CReq1PhoMedIsoPrompt:
+      label: '1 #gamma_{prompt}'
+    Ch11CReq2PhoMedIsoPrompt:
+      label: '2 #gamma_{prompt}'
+  cross_category:
+    edges:
+      rjr_Ms:
+      - 1600
+      - 2000
+      - 2600
+      - 3000
+      rjr_Rs:
+      - 0.15
+      - 0.3
+      - 0.35
+  abcd_profile_intervals: ../LLPCombine/datacards_BigGuy_NonCompressed_Validation_vAdjAmp_AllYears_stored2p5/gogoGZ_2300_1300_1000_10/abcd_profile_intervals_all_validation.json
+- name: compressed
+  analysis_type: compressed
+  mask_name: all_validation
+  masked_fit_result: ../LLPCombine/datacards_LittleGuy_Compressed_Validation_vAdjAmp_AllYears_stored2p5/gogoGZ_2300_1300_1000_10/fitDiagnostics_masked_all_validation.root
+  simultaneous_fit_result: ../LLPCombine/datacards_LittleGuy_Compressed_Validation_vAdjAmp_AllYears_stored2p5/gogoGZ_2300_1300_1000_10/fitDiagnostics_yield.root
+  analysis_config:
+  - ../LLPCombine/config_master/adjamp/LittleGuy_Compressed_Validation_AnalysisConfig.yaml
+  fit_config:
+  - ../LLPCombine/config_master/adjamp/LittleGuy_Compressed_Validation_FitConfig.yaml
+  channels:
+    SVonly_AnchorCR:
+      label: '#geq 1 SV + 0 #gamma'
+    MixPrompt_AnchorCR:
+      label: '#geq 1 SV + #gamma_{prompt}'
+    MixDel_AnchorCR:
+      label: '#geq 1 SV + #gamma_{delayed}'
+    Eq2Pho_MedIsoCR:
+      label: '2 #gamma_{prompt}'
+  cross_category:
+    edges:
+      rjrIsr_RIsr:
+      - 0.4
+      - 0.6
+      - 0.75
+      - 0.9
+  abcd_profile_intervals: ../LLPCombine/datacards_LittleGuy_Compressed_Validation_vAdjAmp_AllYears_stored2p5/gogoGZ_2300_1300_1000_10/abcd_profile_intervals_all_validation.json
+data:
+- MET_Run201[678]*__fullskim_adjamp*.root
+- JetMET_Run2022*__fullskim_adjamp*.root
+- PixSeedFix_JetMET[01]_Run2023*__fullskim_adjamp*.root
+- JetMET[01]_Run2024*__fullskim_adjamp*.root
+- JetMET[01]_Run2025*__rjrskim.root
+- kucmsntuple_JetMET_R25_*__rjrskim.root
+- JetMET[01]_Run2026*__fullskim_adjamp*.root
+stored_timing:
+  nominal_late_time_cut: 2.5
+  tag: stored2p5
