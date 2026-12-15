@@ -64,7 +64,7 @@ the EOS FUSE mount. The `--local-eos` option is not supported.
 | `--years` | Data years setting the per-run MC luminosities: `run2`, `run3`, `all`, or e.g. `16,17,18,22` | No | years of the data files |
 | `--energy` | Centre-of-mass energy in TeV | No | `13.6` |
 | `--normalize` | Normalize 1D and Data/MC plots to unit area | No | False |
-| `--workers` | Number of parallel worker processes for file loading | No | `1` |
+| `--workers` | Number of parallel worker processes for file loading (`main.py` uses `spawn` to avoid inheriting ROOT/XRootD thread state) | No | `1` |
 | `--unblind` | **WARNING**: Show data in all regions including signal regions | No | False |
 | `--data-flag` | Selection flag used to load data for CR-vs-SR overlay plots | No | — |
 | `--no-merge-qcd-gjets` | Disable automatic QCD+GJets merging in SV regions | No | False |

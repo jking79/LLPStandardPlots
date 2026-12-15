@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+import multiprocessing as mp
 import sys
 import ROOT
 from pathlib import Path
@@ -471,6 +472,9 @@ def parse_arguments():
     return parser.parse_args()
 
 def main():
+    # Start fresh workers: fork can inherit ROOT/XRootD threads and locked state
+    # after the parent loads signal files, stalling subsequent file loading.
+    mp.set_start_method("spawn", force=True)
     args = parse_arguments()
 
     # Load YAML input config if provided
