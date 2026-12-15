@@ -471,7 +471,7 @@ def parse_arguments():
 
     return parser.parse_args()
 
-def main():
+def main(load_session=None, prepare_only=False):
     # Start fresh workers: fork can inherit ROOT/XRootD threads and locked state
     # after the parent loads signal files, stalling subsequent file loading.
     mp.set_start_method("spawn", force=True)
@@ -658,12 +658,13 @@ def main():
     custom_flag_indices = [i for i, f in enumerate(args.flags) if not is_event_flag(f)]
     custom_isr_pt_cuts = [flag_isr_pt_cuts[i] for i in custom_flag_indices]
 
-    sig_flat_map, custom_sig_flat_map = loader.load_data_unified(
+    load_data = (lambda *a, **kw: load_session.load(loader, *a, **kw)) if load_session else loader.load_data_unified
+    sig_flat_map, custom_sig_flat_map = load_data(
         signal_files, event_flags, custom_cuts, custom_isr_pt_cuts=custom_isr_pt_cuts)
     sig_data_map = assemble_grouped_map(sig_flat_map, signal_groups, loader.combine_data)
     custom_sig_data_map = assemble_grouped_map(custom_sig_flat_map, signal_groups, loader.combine_data)
     loader.input_category = 'background'
-    bg_flat_map, custom_bg_flat_map = loader.load_data_unified(
+    bg_flat_map, custom_bg_flat_map = load_data(
         all_bg_files, event_flags, custom_cuts, custom_isr_pt_cuts=custom_isr_pt_cuts)
 
     # Load data files if provided.
@@ -679,7 +680,7 @@ def main():
             event_flags, custom_cuts, custom_blind_cuts, custom_isr_pt_cuts,
             args.data_flag, flag_crs, flag_isr_pt_cuts)
         loader.input_category = 'data'
-        data_flat_map, custom_data_flat_map = loader.load_data_unified(
+        data_flat_map, custom_data_flat_map = load_data(
             all_data_files, data_event_flags, data_custom_cuts, is_data=True,
             custom_isr_pt_cuts=data_custom_isr_pt_cuts
         )
@@ -690,6 +691,9 @@ def main():
     data_data_map = assemble_grouped_map(data_flat_map, data_groups, loader.combine_data)
     custom_data_data_map = assemble_grouped_map(custom_data_flat_map, data_groups, loader.combine_data)
     
+    if prepare_only:
+        return
+
     # Print comprehensive data loading summary
     loader.print_comprehensive_summary()
     

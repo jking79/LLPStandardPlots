@@ -143,3 +143,50 @@ These retain the existing default of 1000 toys per model; `--n-toys` overrides t
 ## Confirmed empty data input
 
 The adjAmp Run2016B-ver1 skim has zero kuSkimTree entries and is excluded from the active SampleTool, generated skim list, and plotting input discovery. The active production therefore uses 62 data files plus 31 signal files (93 total). Keep existing sidecars and manifests: extra records for this unused zero-entry source are harmless and do not need regeneration. This exclusion does not establish the cause of any stall on nonempty inputs.
+
+## Shared loading for standard plot families
+
+Run the 1D, 2D and grid families together from `LLPStandardPlots` on LPC:
+
+```bash
+python3 runStandardPlots.py --plots all --workers 8
+```
+
+This selects the eleven standard YAMLs listed above, including the additional 1D
+distributions and signal-only 2D planes. BigGuy runs first, then LittleGuy. For each
+analysis, the driver plans the union of the requested selections and reads each
+input file once per compatible input category and normalization. It retains the
+extracted arrays in memory and renders each YAML's usual PDF directory and ROOT
+file. The two analyses have different extraction baselines and use separate read
+passes. Memory is released between analyses. No persistent cache is written.
+
+Select fewer families or one search to reduce processing and memory usage:
+
+```bash
+python3 runStandardPlots.py --models BigGuy --plots 1d grid --workers 8
+```
+
+```bash
+python3 runStandardPlots.py --models LittleGuy --plots 2d --workers 8
+```
+
+The auxiliary Data/MC configs are optional and can join the shared load:
+
+```bash
+python3 runStandardPlots.py --plots all datamc --workers 8
+```
+
+List selected configurations without opening EOS files:
+
+```bash
+python3 runStandardPlots.py --plots all --dry-run
+```
+
+The driver currently targets the adjAmp WPTS 2.25 configs. It uses their sidecar
+settings, normalization, per-region thresholds and blinding through `main.py`.
+Only the data controls requested by its existing blinding planner are cached.
+The spawn multiprocessing setting and native XRootD reader remain in use. A
+read failure stops the run. Repeating a family replaces its existing plot outputs,
+just as its individual command does. Selected arrays require more RAM than one
+YAML run; `--workers` controls file loading concurrency. A new invocation performs
+a new load. The individual `main.py` and `grid_plots.py` commands remain available.
