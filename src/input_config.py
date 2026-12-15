@@ -96,6 +96,29 @@ _PARSER_DEFAULTS = {
 }
 
 
+
+# LPC TFile/kuSkimTree inspection confirmed zero entries for this exact adjAmp skim.
+# Keep ver2 and the separately named v54 production files active. Existing sidecar
+# manifests may retain this source: discovery excludes it before any file is opened.
+KNOWN_EMPTY_SKIMS = frozenset({
+    'MET_Run2016B-ver1_HIPM_UL2016_MiniAODv2-v2__SVHPM100_MiniAODv2_v34__fullskim_adjampres.root',
+})
+
+
+def is_known_empty_input(path):
+    return _posixpath.basename(str(path).rstrip('/')) in KNOWN_EMPTY_SKIMS
+
+
+def filter_known_empty_inputs(paths):
+    kept = []
+    for path in paths:
+        if is_known_empty_input(path):
+            print(f'Skipping confirmed empty skim: {path}', flush=True)
+        else:
+            kept.append(path)
+    return kept
+
+
 def _is_xrootd(path):
     return str(path).startswith('root://')
 
@@ -229,7 +252,7 @@ def _expand_globs(patterns, base_dir=None, xrootd=True):
         if not matches:
             print(f"Warning: no files matched pattern '{pattern}'")
         files.extend(matches)
-    return files
+    return filter_known_empty_inputs(files)
 
 
 def _expand_file_entries(raw, base_dir=None, group_era=None, xrootd=True):

@@ -14,7 +14,7 @@ except ImportError:
 from src.selections import SelectionManager
 from src.config import (AnalysisConfig, AnalysisMode, ModeConfig, plane_key,
                         kinematic_cuts, kinematic_pass, describe_kinematic_cuts)
-from src.input_config import eos_to_xrootd, uproot_open
+from src.input_config import eos_to_xrootd, uproot_open, filter_known_empty_inputs
 
 
 
@@ -154,6 +154,7 @@ class DataLoader:
         Returns: (event_flag_data, custom_cut_data)
         Uses self.n_workers > 1 for file-level parallelism via ProcessPoolExecutor.
         """
+        file_paths = filter_known_empty_inputs(file_paths)
         if custom_isr_pt_cuts is not None:
             if len(custom_isr_pt_cuts) != len(custom_cuts):
                 raise ValueError(f"custom_isr_pt_cuts has {len(custom_isr_pt_cuts)} entries "

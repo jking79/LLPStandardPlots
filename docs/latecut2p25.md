@@ -139,3 +139,7 @@ python3 runValidationGOF.py datacards_LittleGuy_Compressed_Validation_vAdjAmp_Al
 ```
 
 These retain the existing default of 1000 toys per model; `--n-toys` overrides that number. Existing GoF summaries must be replaced before collecting the corrected validation results.
+
+## Confirmed empty data input
+
+The adjAmp Run2016B-ver1 skim has zero kuSkimTree entries and is excluded from the active SampleTool, generated skim list, and plotting input discovery. The active production therefore uses 62 data files plus 31 signal files (93 total). Keep existing sidecars and manifests: extra records for this unused zero-entry source are harmless and do not need regeneration. This exclusion does not establish the cause of any stall on nonempty inputs.

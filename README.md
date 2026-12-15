@@ -521,3 +521,5 @@ class AnalysisConfig:
 ## WPTS 2.25 production
 
 The separate `config/*_latecut2p25.yaml` configurations use entry-aligned timing sidecars and the updated mixed-channel selections. See [the WPTS 2.25 run guide](docs/latecut2p25.md) for standard plots, masked fits, closure-count reuse and tagged fit-result paths. Legacy plotting YAMLs are preserved.
+
+The confirmed-empty adjAmp `MET_Run2016B-ver1` skim is excluded during YAML/glob, CLI and loader input discovery. The valid ver2 and separately named v54 files remain eligible. This exclusion is shared by main, grid and direct closure counting; historical sidecar manifests may retain the unused zero-entry record.

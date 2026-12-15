@@ -20,7 +20,7 @@ from src.config import AnalysisConfig, AnalysisMode, ModeConfig
 from src.lumi import resolve_run_lumis, print_lumi_table, LumiError
 from src.input_config import (load_input_config, apply_config_to_args,
                                unique_files_from_groups, assemble_grouped_map,
-                               _expand_globs)
+                               _expand_globs, filter_known_empty_inputs, is_known_empty_input)
 from src.yields import build_yields, write_yields, default_yields_path
 
 def expand_input_paths(input_paths):
@@ -40,6 +40,9 @@ def expand_input_paths(input_paths):
     
     for path_str in input_paths:
         path_str = str(path_str)
+        if is_known_empty_input(path_str):
+            filter_known_empty_inputs([path_str])
+            continue
         if path_str.startswith('root://') or path_str.startswith('/eos/'):
             # Resolve EOS files remotely; never stat or open /eos through FUSE.
             pattern = path_str
@@ -75,7 +78,7 @@ def expand_input_paths(input_paths):
         else:
             raise FileNotFoundError(f"Path does not exist: {path}")
     
-    return expanded_paths
+    return filter_known_empty_inputs(expanded_paths)
 
 def prompt_unblind_warning():
     """

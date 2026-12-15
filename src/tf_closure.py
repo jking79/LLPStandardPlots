@@ -38,7 +38,7 @@ import ROOT
 import yaml
 
 from src.grid import _flatten, cut_bounds, resolve_master_config
-from src.input_config import eos_to_xrootd
+from src.input_config import eos_to_xrootd, filter_known_empty_inputs
 from src.selections import is_blinded_selection
 
 INF = float('inf')
@@ -424,7 +424,9 @@ def check_branches(first_file, tree_name, sel):
 
 def count(files, tree_name, sel, workers=1, timing=None):
     """One RDataFrame event loop: {leg: {key: data events passing}}."""
-    files = [eos_to_xrootd(path) for path in files]
+    files = [eos_to_xrootd(path) for path in filter_known_empty_inputs(files)]
+    if not files:
+        return {leg: {key: 0 for key in cuts} for leg, cuts in sel.items()}
     if workers and workers > 1:
         ROOT.EnableImplicitMT(int(workers))
     vec = ROOT.std.vector('string')()
