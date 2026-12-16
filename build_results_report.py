@@ -207,7 +207,7 @@ def ctau_json_summary(results_path: Path, reliability_path: Path, page: Path) ->
                f'efficiency &lt; {esc(thresholds.get("min_efficiency", "—"))}.</p>')
     table = html_table(["Model", "cτ (cm)", "Decisions", "Included", "Excluded", "Limit records", "With limits"], rows)
     raw = downloadable_files([p for p in (results_path, reliability_path) if p.is_file()], page)
-    return summary + table + '<p class="muted">The limit records contain the expected quantiles and observed-card quantile used by the cτ curves. Reliability decisions supply the gaps for excluded points.</p>' + raw
+    return summary + table + '<p class="muted">The limit records contain the expected quantiles shown in the cτ curves. Reliability decisions supply the gaps for excluded points.</p>' + raw
 
 
 def distribution_files() -> tuple[list[Path], list[Path], list[Path]]:
@@ -263,7 +263,7 @@ def write_index() -> None:
             "expected_limits.html": "Expected sensitivity maps and collected limit summaries.",
             "validation_closure.html": "Direct transfer checks and masked held-out predictions.",
             "fit_quality.html": "Per-point GOF plots, significance summaries, and sparse-bin checks.",
-            "ctau_limits.html": "Reliability-aware expected/observed limit curves versus lifetime.",
+            "ctau_limits.html": "Reliability-aware expected limit curves versus lifetime.",
             "result_tables.html": "Normalized result tables, audit tables, and scan provenance.",
         }
         family_cards.append(f'<a class="card" href="{href(REPORT / filename, page)}"><h3>{esc(title)}</h3><p>{esc(descriptions[filename])}</p></a>')
@@ -349,14 +349,14 @@ def write_family_pages() -> None:
     page = REPORT / "ctau_limits.html"
     root = COMBINE / "ctau_scan_vAdjAmp_AllYears_Z50G50"
     plots = root / "plots_by_model"
-    body = '<section class="panel"><p class="intro">Each curve shows expected limits and Combine’s observed quantile versus cτ for one mass point. The expected median is the 50th percentile of the background-only limit distribution; the ±1σ and ±2σ bands are its central quantiles. By default, AsymptoticLimits first fits nuisance parameters to the card observations when constructing its background-only Asimov data, so the expected median is post-fit. The scan tests cτ = 1, 5, 10, 20, 30, 40, 50, 100, 150, and 300 cm. Reliability decisions determine which points enter the curves; excluded points appear as gaps, with no interpolation between target lifetimes.</p><div class="callout">The FullRegions fit configs use <code>asimov: True</code> with <code>datadriven: True</code>: observed data constrain the control regions, while the designated signal-region target observations are Asimov background predictions. The observed quantile uses those card observations. The observed-versus-expected difference can reflect the control-data pattern and fitted constraints; it is <strong>not an unblinded signal-region result</strong>.</div>'
+    body = '<section class="panel"><p class="intro">Each curve shows expected limits versus cτ for one mass point. The expected median is the 50th percentile of the background-only limit distribution; the ±1σ and ±2σ bands are its central quantiles. By default, AsymptoticLimits first fits nuisance parameters to the card observations when constructing its background-only Asimov data, so the expected median is post-fit. The scan tests cτ = 1, 5, 10, 20, 30, 40, 50, 100, 150, and 300 cm. Reliability decisions determine which points enter the curves; excluded points appear as gaps, with no interpolation between target lifetimes.</p><div class="callout">The FullRegions fit configs use <code>asimov: True</code> with <code>datadriven: True</code>: observed data constrain the control regions, while the designated signal-region target observations are Asimov background predictions. Observed-card curves are omitted because the FullRegions signal-region card observations are Asimov, not unblinded data.</div>'
     for model in ("BigGuy", "LittleGuy"):
         files = sorted(p for p in plots.glob(f"{model}_*.pdf")) if plots.exists() else []
         body += plot_group(f"{model} · limit-versus-cτ curves", "One reliability-filtered Brazil curve per mass point.", files, page, plots)
     body += f'<section class="group"><h3>Readable scan-data summary</h3>{ctau_json_summary(root / "analysis_results.json", root / "reliability_decisions.json", page)}</section>'
     supporting = [root / name for name in ("analysis_results.json", "reliability_decisions.json", "reliability_decisions.csv", "scan_manifest.json")]
     body += f'<section class="group"><h3>Additional scan provenance</h3>{downloadable_files([p for p in supporting if p.is_file() and p.name != "analysis_results.json" and p.name != "reliability_decisions.json"], page)}</section></section>'
-    (REPORT / "ctau_limits.html").write_text(page_shell("Lifetime-dependent limits", "Reliability-aware expected and observed limit curves versus cτ.", page, body), encoding="utf-8")
+    (REPORT / "ctau_limits.html").write_text(page_shell("Lifetime-dependent limits", "Reliability-aware expected limit curves versus cτ.", page, body), encoding="utf-8")
 
     page = REPORT / "result_tables.html"
     base_csv = COMBINE / "results_private/results.csv"
